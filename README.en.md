@@ -1,0 +1,25 @@
+# NiuMa Assistant
+
+[简体中文](README.md)
+
+NiuMa Assistant is an offline macOS menu bar app for converting files to PDF, extracting pages, and adding text watermarks. It requires an Apple silicon Mac running macOS 15 or later.
+
+## Install and use
+
+Open the DMG, drag NiuMa Assistant into Applications, then launch it. Click the horse icon in the menu bar and choose **PDF Tools**.
+
+- Import one PDF, DOC, DOCX, PPT, PPTX, TXT, PNG, JPG, or JPEG file using the file picker or drag and drop.
+- Select pages in the preview and export them as one PDF in the original page order. Choose standard or scanned PDF output and preview text watermarks live.
+- The app bundles the converters for offline use, including on first launch. The interface follows the system’s language and appearance, with English and Simplified Chinese support.
+
+## Build locally
+
+Install the Apple Command Line Tools and place the separately supplied offline components at `Resources/OfflineOffice.dmg` and `Resources/LegacyOffice.dmg`. The source repository does not include these binaries.
+
+```bash
+./scripts/build.sh
+./scripts/test-pdf.sh
+./scripts/package-dmg.sh
+```
+
+Build outputs are in `build/`. The packaging script creates a DMG for local testing. Customer distribution requires Developer ID signing and Apple notarization.

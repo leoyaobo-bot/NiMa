@@ -1,2 +1,6 @@
-/dist/
+/build/
+/work/
+/Filee/
+/Resources/OfflineOffice.dmg
+/Resources/LegacyOffice.dmg
 .DS_Store
