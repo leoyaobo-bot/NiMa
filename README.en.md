@@ -2,9 +2,11 @@
 
 [简体中文](README.md)
 
-NiuMa Assistant is an offline macOS menu bar app for converting files to PDF, extracting pages, and adding text watermarks. It requires an Apple silicon Mac running macOS 15 or later.
+NiuMa Assistant is a macOS menu bar app for everyday office and file tasks. Its main feature today is offline PDF conversion, with page selection and text watermarks.
 
 ## Install and use
+
+Requires an Apple silicon Mac running macOS 15 or later.
 
 Open the DMG, drag NiuMa Assistant into Applications, then launch it. Click the horse icon in the menu bar and choose **PDF Tools**.
 
