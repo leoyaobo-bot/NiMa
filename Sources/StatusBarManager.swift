@@ -123,6 +123,27 @@ enum StatusBarPermission {
     }
 }
 
+enum StatusBarRefreshSource {
+    case launch, panel, permissionGranted
+
+    var mayOpenSettings: Bool { self != .panel }
+
+    static func afterPermissionCheck(wasTrusted: Bool, trusted: Bool) -> Self? {
+        guard trusted else { return nil }
+        return wasTrusted ? .panel : .permissionGranted
+    }
+}
+
+enum StatusBarSettingsOpen {
+    static func configuration(hasVisibleWindow: Bool) -> NSWorkspace.OpenConfiguration {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        configuration.hides = !hasVisibleWindow
+        configuration.promptsUserIfNeeded = false
+        return configuration
+    }
+}
+
 @Observable
 final class StatusBarPreferences {
     private let defaults: UserDefaults
@@ -194,6 +215,7 @@ final class StatusBarManager {
     private var pendingToggle: StatusBarToggleFeedback?
     private var endingSession = false
     private var requestedPermission = false
+    @ObservationIgnored private var permissionTask: Task<Void, Never>?
     private var lastScan: ContinuousClock.Instant?
 
     var collected: Set<String> { preferences.collected }
@@ -202,7 +224,7 @@ final class StatusBarManager {
         StatusBarToggleFeedback.state(for: id, collected: collected.contains(id), pending: pendingToggle)
     }
 
-    func refreshPresence() async {
+    private func refreshPresence() async {
         guard trusted, !busy, !endingSession, !items.isEmpty else { return }
         let before = items
         let selection = collected
@@ -218,7 +240,25 @@ final class StatusBarManager {
     }
 
     func startSession() async {
-        await refresh(openSettings: true)
+        trusted = AXIsProcessTrusted()
+        await refreshControls(from: .launch)
+    }
+
+    func refreshPanel(scanControls: Bool = false) async {
+        guard !busy, !endingSession else { return }
+        let wasTrusted = trusted
+        trusted = AXIsProcessTrusted()
+        guard let source = StatusBarRefreshSource.afterPermissionCheck(wasTrusted: wasTrusted, trusted: trusted) else {
+            lastScan = nil
+            return
+        }
+        if source == .permissionGranted {
+            lastScan = nil
+            await refreshControls(from: source)
+            return
+        }
+        if (scanControls || items.isEmpty), await refreshControls(from: .panel) { return }
+        await refreshPresence()
     }
 
     func requestPermission() {
@@ -226,41 +266,52 @@ final class StatusBarManager {
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                 NSWorkspace.shared.open(url)
             }
-            return
+        } else {
+            requestedPermission = true
+            let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+            _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
         }
-        requestedPermission = true
-        let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        if AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary) {
-            Task { await refresh(openSettings: true) }
+        message = nil
+        permissionTask?.cancel()
+        permissionTask = Task { [weak self] in
+            let granted = await StatusBarPermission.recheck(retries: 120, interval: .milliseconds(500),
+                                                            check: AXIsProcessTrusted)
+            guard let self, !Task.isCancelled, !self.endingSession else { return }
+            if granted {
+                await self.refreshPanel()
+            } else if !self.trusted {
+                self.message = L10n.text("macOS 尚未认可当前副本。若快乐马已开启，请移除旧条目，用「+」添加当前副本，再退出并重新打开。")
+            }
         }
     }
 
-    func refresh(openSettings: Bool = false, recheckPermission: Bool = false) async {
-        guard !busy, !endingSession else { return }
+    @discardableResult
+    private func refreshControls(from source: StatusBarRefreshSource) async -> Bool {
+        guard trusted, !busy, !endingSession, !Task.isCancelled else { return false }
+        if source == .panel, let lastScan, ContinuousClock.now - lastScan < .seconds(3) { return false }
         busy = true
         defer { busy = false }
-        message = nil
-
-        trusted = await StatusBarPermission.recheck(retries: recheckPermission ? 6 : 0,
-                                                    interval: .milliseconds(250),
-                                                    check: AXIsProcessTrusted)
-        guard trusted else {
-            if recheckPermission {
-                message = L10n.text("macOS 尚未认可当前副本。若快乐马已开启，请移除旧条目，用「+」添加当前副本，再退出并重新打开。")
-            }
-            return
+        if source == .permissionGranted {
+            // Reserve the scan before starting work that must survive the menu closing.
+            return await Task { await loadControls(from: source) }.value
         }
-        if !recheckPermission, let lastScan, ContinuousClock.now - lastScan < .seconds(3) { return }
-        let current = await access.scan(openSettings: openSettings)
+        return await loadControls(from: source)
+    }
+
+    private func loadControls(from source: StatusBarRefreshSource) async -> Bool {
+        let current = await access.scan(openSettings: source.mayOpenSettings)
+        guard !Task.isCancelled, !endingSession else { return false }
+        lastScan = .now
         guard !current.isEmpty else {
-            if items.isEmpty && openSettings {
-                message = L10n.text("暂时无法读取菜单栏图标，请关闭后重新打开快乐马菜单。")
+            if items.isEmpty && source.mayOpenSettings {
+                message = L10n.text("暂时无法读取菜单栏图标。请在系统设置中打开「菜单栏」，再打开快乐马。")
             }
-            return
+            return false
         }
         // Show the discovered list before applying the saved configuration.
+        message = nil
         items = await access.presence(for: current, collected: collected)
-        lastScan = .now
+        guard source != .panel else { return true }
         for item in items {
             if collected.contains(item.id), item.shown || item.drawn == true {
                 _ = await hide(item)
@@ -270,10 +321,12 @@ final class StatusBarManager {
                 updateShown(true, id: item.id)
             }
         }
+        return true
     }
 
     func restoreForQuit() async -> Int {
         endingSession = true
+        permissionTask?.cancel()
         while busy { try? await Task.sleep(for: .milliseconds(50)) }
         guard !preferences.restorationPending.isEmpty else { return 0 }
         trusted = AXIsProcessTrusted()
@@ -376,9 +429,12 @@ private actor StatusBarAccess {
         var current = controls()
         if current.isEmpty && openSettings,
            let url = URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension") {
-            let configuration = NSWorkspace.OpenConfiguration()
-            configuration.activates = false
-            _ = try? await NSWorkspace.shared.open(url, configuration: configuration)
+            let configuration = StatusBarSettingsOpen.configuration(hasVisibleWindow: settingsHasVisibleWindow())
+            guard let settings = try? await NSWorkspace.shared.open(url, configuration: configuration) else { return [] }
+            if configuration.hides, settings.bundleIdentifier == settingsID, !settings.isHidden {
+                // A deep link can show a window even for a running, hidden instance.
+                _ = settings.hide()
+            }
             // Poll for the page itself, then perform a single full discovery.
             for _ in 0..<16 {
                 if let window = settingsWindow(), menuBarPageReady(window) {
@@ -398,13 +454,25 @@ private actor StatusBarAccess {
         if let control = cachedControls[id], value(control.element) != nil {
             return await setShown(shown, control: control)
         }
-        _ = await scan(openSettings: true)
-        guard let control = cachedControls[id] else { return false }
+        let items = await scan(openSettings: true)
+        guard items.contains(where: { $0.id == id }), let control = cachedControls[id] else { return false }
         return await setShown(shown, control: control)
     }
 
+    private func settingsHasVisibleWindow() -> Bool {
+        guard let settings = settingsApplication(), !settings.isHidden else { return false }
+        if settings.isActive { return true }
+        guard let window = settingsWindow() else { return false }
+        let minimized: Bool? = attribute(window, kAXMinimizedAttribute)
+        return minimized != true
+    }
+
+    private func settingsApplication() -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: settingsID).first
+    }
+
     private func settingsWindow() -> AXUIElement? {
-        guard let settings = NSRunningApplication.runningApplications(withBundleIdentifier: settingsID).first else { return nil }
+        guard let settings = settingsApplication() else { return nil }
         let application = AXUIElementCreateApplication(settings.processIdentifier)
         AXUIElementSetMessagingTimeout(application, 0.2)
         return attribute(application, kAXMainWindowAttribute) ??

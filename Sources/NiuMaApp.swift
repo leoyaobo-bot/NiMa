@@ -54,10 +54,10 @@ private struct StatusMenu: View {
         .frame(width: menuWidth)
         .background(panelColor.ignoresSafeArea())
         .task {
-            await statusBar.refresh(openSettings: true)
+            await statusBar.refreshPanel(scanControls: true)
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                await statusBar.refreshPresence()
+                do { try await Task.sleep(for: statusBar.trusted ? .seconds(2) : .milliseconds(500)) } catch { return }
+                await statusBar.refreshPanel()
             }
         }
     }
@@ -141,13 +141,8 @@ private struct StatusMenu: View {
             } else {
                 Text(L10n.text("请允许快乐马使用辅助功能，以管理菜单栏图标。"))
                     .foregroundStyle(.secondary)
-                HStack {
-                    Button(L10n.text("启用辅助功能"), action: statusBar.requestPermission)
-                    Button(L10n.text("刷新")) {
-                        Task { await statusBar.refresh(openSettings: true, recheckPermission: true) }
-                    }
-                }
-                .disabled(statusBar.busy)
+                Button(L10n.text("启用辅助功能"), action: statusBar.requestPermission)
+                    .disabled(statusBar.busy)
             }
             if let message = statusBar.message {
                 Text(message).font(.caption).foregroundStyle(.secondary)

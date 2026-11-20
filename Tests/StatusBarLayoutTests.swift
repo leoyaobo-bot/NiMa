@@ -96,6 +96,20 @@ struct StatusBarLayoutTests {
         }
         precondition(!denied && checks == 3)
         print("Accessibility recheck handles delayed grants and continuing denials.")
+        precondition(!StatusBarRefreshSource.panel.mayOpenSettings)
+        precondition(StatusBarRefreshSource.launch.mayOpenSettings)
+        precondition(StatusBarRefreshSource.permissionGranted.mayOpenSettings)
+        precondition(StatusBarRefreshSource.afterPermissionCheck(wasTrusted: false, trusted: true) == .permissionGranted)
+        precondition(StatusBarRefreshSource.afterPermissionCheck(wasTrusted: true, trusted: true) == .panel)
+        precondition(StatusBarRefreshSource.afterPermissionCheck(wasTrusted: true, trusted: false) == nil)
+        precondition(StatusBarRefreshSource.afterPermissionCheck(wasTrusted: false, trusted: false) == nil)
+        print("Panel refresh opens settings only for initial authorization setup.")
+
+        let hiddenSettings = StatusBarSettingsOpen.configuration(hasVisibleWindow: false)
+        precondition(hiddenSettings.hides && !hiddenSettings.activates && !hiddenSettings.promptsUserIfNeeded)
+        let visibleSettings = StatusBarSettingsOpen.configuration(hasVisibleWindow: true)
+        precondition(!visibleSettings.hides && !visibleSettings.activates && !visibleSettings.promptsUserIfNeeded)
+        print("Automatic settings navigation hides a new window and preserves an open window.")
 
         precondition(StatusBarControlValue.title([" ", "微信"]) == "微信")
         precondition(StatusBarControlValue.title(["", "Codex Computer Use"]) == "Codex Computer Use")
