@@ -1,14 +1,14 @@
-# NiuMa Assistant
+# Happy Horse
 
 [简体中文](README.md)
 
-NiuMa Assistant is a macOS menu bar app for everyday office and file tasks. Its main feature today is offline PDF conversion, with page selection and text watermarks.
+Happy Horse is a macOS menu bar app for everyday office and file tasks. Its main feature today is offline PDF conversion, with page selection and text watermarks.
 
 ## Install and use
 
 Requires an Apple silicon Mac running macOS 15 or later.
 
-Open the DMG, drag NiuMa Assistant into Applications, then launch it. Click the horse icon in the menu bar and choose **PDF Tools**.
+Open the DMG, drag Happy Horse into Applications, then launch it. Click the Happy Horse icon in the menu bar and choose **PDF Conversion Tool**.
 
 - Import one PDF, DOC, DOCX, PPT, PPTX, TXT, PNG, JPG, or JPEG file using the file picker or drag and drop.
 - Select pages in the preview and export them as one PDF in the original page order. Choose standard or scanned PDF output and preview text watermarks live.

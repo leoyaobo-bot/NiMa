@@ -1,5 +1,7 @@
-"牛马助手" = "NiuMa Assistant";
-"PDF 工具" = "PDF Tools";
+"快乐马" = "Happy Horse";
+"PDF转换工具" = "PDF Conversion Tool";
+"防止休眠" = "Keep Awake";
+"无法切换防止休眠。系统错误代码：%d。" = "Could not change Keep Awake. System error code: %d.";
 "退出" = "Quit";
 "一次只能导入一个文件，请单独拖入。" = "Import one file at a time.";
 "支持的格式为 %@。" = "Supported formats: %@.";
@@ -92,7 +94,7 @@
 "页面过大或页面尺寸无效。" = "The page is too large or has invalid dimensions.";
 "无法生成页面图片。" = "Could not render the page image.";
 "无法编码页面图片。" = "Could not encode the page image.";
-"应用缺少离线转换组件，请重新安装牛马助手。" = "An offline converter is missing. Reinstall NiuMa Assistant.";
+"应用缺少离线转换组件，请重新安装快乐马。" = "An offline converter is missing. Reinstall Happy Horse.";
 "无法加载应用内的离线转换组件。" = "Could not load the bundled offline converter.";
 "应用内的离线转换组件不完整。" = "The bundled offline converter is incomplete.";
 "离线转换失败，请检查源文件是否完整后重试。" = "Offline conversion failed. Check that the source file is intact and try again.";

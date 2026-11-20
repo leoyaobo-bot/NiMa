@@ -5,23 +5,23 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh-Hans</string>
 	<key>CFBundleDisplayName</key>
-	<string>牛马助手</string>
-	<key>CFBundleIconFile</key>
-	<string>HorseApp.icns</string>
+	<string>快乐马</string>
 	<key>CFBundleExecutable</key>
 	<string>NiuMa</string>
+	<key>CFBundleIconFile</key>
+	<string>HorseApp.icns</string>
 	<key>CFBundleIdentifier</key>
 	<string>local.niuma.prototype</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>牛马助手</string>
+	<string>快乐马</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>0.1.1</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<key>LSUIElement</key>

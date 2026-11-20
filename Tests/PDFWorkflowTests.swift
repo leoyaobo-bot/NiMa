@@ -9,7 +9,7 @@ struct PDFWorkflowTests {
             let english = CommandLine.arguments[2] == "en"
             precondition(L10n.text("选择文件") == (english ? "Choose File" : "选择文件"))
             precondition(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
-                         == (english ? "NiuMa Assistant" : "牛马助手"))
+                         == (english ? "Happy Horse" : "快乐马"))
             let message = L10n.text("已将「%@」保存到「%@」。", "example.pdf", "Output")
             precondition(message == (english ? "Saved “example.pdf” to “Output”." : "已将「example.pdf」保存到「Output」。"))
             precondition(L10n.text("正在导出 %@，第 %lld / %lld 页", "example.pdf", 2, 8)

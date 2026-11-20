@@ -5,7 +5,7 @@ if (( $# % 2 != 0 )); then
     echo "Usage: $0 [source expected-pages]..." >&2
     exit 2
 fi
-app="$PWD/build/牛马助手.app"
+app="$PWD/build/快乐马.app"
 codesign --verify --deep --strict "$app"
 work="$(mktemp -d "${TMPDIR:-/tmp}/niuma-pdf-tests.XXXXXXXX")"
 trap 'rm -r "$work"' EXIT

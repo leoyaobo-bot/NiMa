@@ -9,7 +9,7 @@ struct OfflineOfficeComponent: Sendable {
     func convert(_ source: URL, format: String, to output: URL, workspace: URL) throws {
         let legacy = Self.legacyFormats.contains(format)
         guard let image = legacy ? legacyImage : image else {
-            throw PDFWorkflowError(L10n.text("应用缺少离线转换组件，请重新安装牛马助手。"))
+            throw PDFWorkflowError(L10n.text("应用缺少离线转换组件，请重新安装快乐马。"))
         }
 
         let fm = FileManager.default
