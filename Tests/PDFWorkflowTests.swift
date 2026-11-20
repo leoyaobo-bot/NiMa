@@ -8,6 +8,9 @@ struct PDFWorkflowTests {
         if CommandLine.arguments[1] == "--check-localization" {
             let english = CommandLine.arguments[2] == "en"
             precondition(L10n.text("选择文件") == (english ? "Choose File" : "选择文件"))
+            precondition(L10n.text("状态栏管理") == (english ? "Menu Bar Manager" : "状态栏管理"))
+            precondition(L10n.text("启用辅助功能") == (english ? "Enable Accessibility" : "启用辅助功能"))
+            precondition(L10n.text("图标已收起") == (english ? "Hidden" : "已收起"))
             precondition(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
                          == (english ? "Happy Horse" : "快乐马"))
             let message = L10n.text("已将「%@」保存到「%@」。", "example.pdf", "Output")

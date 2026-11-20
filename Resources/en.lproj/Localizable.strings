@@ -103,3 +103,34 @@
 "PDF 或切分范围无效。" = "The PDF or split ranges are invalid.";
 "导出未全部完成。以下文件已写入：%@" = "Export was incomplete. Files saved: %@";
 "PDF、DOC、DOCX、PPT、PPTX、TXT、PNG、JPG、JPEG" = "PDF, DOC, DOCX, PPT, PPTX, TXT, PNG, JPG, JPEG";
+
+/* Menu Bar Manager */
+"状态栏管理" = "Menu Bar Manager";
+"系统输入法菜单" = "System Input Menu";
+"搜狗输入法" = "Sogou Input";
+"请允许快乐马使用辅助功能，以管理菜单栏图标。" = "Allow Happy Horse to use Accessibility to manage menu bar icons.";
+"启用辅助功能" = "Enable Accessibility";
+"刷新" = "Refresh";
+"系统未更新「%@」的显示状态。" = "macOS did not update the visibility of “%@”.";
+"无法确认「%@」的系统菜单栏开关已关闭。" = "Could not confirm that the macOS menu bar switch for “%@” turned off.";
+"关闭系统开关后，「%@」的图标仍在菜单栏。" = "The icon for “%@” stayed in the menu bar after its macOS switch turned off.";
+"暂时无法确认「%@」的图标已收起。" = "Could not confirm that the icon for “%@” was hidden.";
+"Wi-Fi" = "Wi-Fi";
+"电池" = "Battery";
+"部分菜单栏图标未能恢复" = "Some menu bar icons could not be restored";
+"还有 %lld 个图标未恢复。可以取消退出，检查辅助功能权限后重试。" = "Icons still to restore: %lld. You can cancel, check Accessibility permissions, then try quitting again.";
+"取消" = "Cancel";
+"仍然退出" = "Quit Anyway";
+"macOS 尚未认可当前副本。若快乐马已开启，请移除旧条目，用「+」添加当前副本，再退出并重新打开。" = "macOS hasn’t granted access to this copy. If Happy Horse is already enabled, remove the old entry, use + to add this copy, then quit and reopen it.";
+"输入法" = "Input Menu";
+"点击图标收起或恢复" = "Click an icon to hide or restore it";
+"在线图标" = "Active menu bar icons";
+"不在线图标" = "Inactive menu bar icons";
+"未收起" = "Not hidden";
+"收起或预设收起" = "Hide or save a hide preference";
+"恢复或取消预设收起" = "Restore or clear the hide preference";
+"%@ · %@" = "%@ · %@";
+"暂时无法读取菜单栏图标，请关闭后重新打开快乐马菜单。" = "Menu bar icons could not be loaded. Close and reopen the Happy Horse menu to try again.";
+"图标已收起" = "Hidden";
+"正在收起" = "Hiding";
+"正在恢复" = "Restoring";
