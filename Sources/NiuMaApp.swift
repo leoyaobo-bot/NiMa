@@ -13,7 +13,7 @@ struct NiuMaApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            StatusMenu(keepAwake: delegate.keepAwake)
+            StatusMenu(plugins: delegate.plugins)
         } label: {
             if let menuIcon {
                 Image(nsImage: menuIcon)
@@ -26,25 +26,31 @@ struct NiuMaApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window(L10n.text("快乐马"), id: "pdf-conversion") {
-            PDFConversionView(model: delegate.pdfTool)
+        Window(L10n.text("制作防止休眠插件"), id: "plugin-author") {
+            PluginAuthorView(sample: delegate.plugins.sample)
         }
-        .windowResizability(.contentMinSize)
+        .defaultSize(width: 580, height: 430)
+        .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
+
+        Window(L10n.text("插件管理"), id: "plugin-manager") {
+            PluginManagementView(manager: delegate.plugins)
+        }
+        .defaultSize(width: 560, height: 350)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+
 
     }
 }
 
 private struct StatusMenu: View {
     @Environment(\.openWindow) private var openWindow
-    let keepAwake: KeepAwake
+    private typealias LocalState = SwiftUI.State
+    @LocalState private var panelAnchor = NSView()
+    let plugins: PluginManager
     private let menuWidth: CGFloat = 248
     private let panelColor = Color(nsColor: .windowBackgroundColor)
-    private static let switchScale: CGFloat = {
-        let size = NSSwitch().intrinsicContentSize
-        return min(1, 36 / size.width, 16 / size.height)
-    }()
-
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             tools
@@ -52,21 +58,47 @@ private struct StatusMenu: View {
         .padding(8)
         .frame(width: menuWidth)
         .background(panelColor.ignoresSafeArea())
+        .background(MenuPanelAnchor(view: panelAnchor).frame(width: 0, height: 0))
     }
 
     private var tools: some View {
         Group {
+            ForEach(plugins.store.items.filter { $0.enabled && $0.package.manifest.isWindow }) { item in
+                Button {
+                    panelAnchor.window?.close()
+                    Task { @MainActor in
+                        do {
+                            if !item.filesAllowed {
+                                let alert = NSAlert()
+                                alert.messageText = L10n.text("允许“%@”处理所选文件？", item.package.manifest.displayName)
+                                alert.informativeText = L10n.text("在本机读取所选文件并导出结果。")
+                                alert.addButton(withTitle: L10n.text("允许"))
+                                alert.addButton(withTitle: L10n.text("取消"))
+                                NSApp.activate()
+                                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                                try plugins.setFileAccess(item.id, true)
+                            }
+                            try await plugins.openApplication(item.id)
+                        } catch { NSAlert(error: error).runModal() }
+                    }
+                } label: {
+                    menuLabel(item.package.manifest.displayName, icon: "doc.text")
+                }
+                .buttonStyle(MenuRowButtonStyle())
+            }
+            ForEach(plugins.store.items.filter { $0.enabled && !$0.package.manifest.isWindow }) { item in
+                keepAwakeRow(item)
+            }
+
+            Divider().padding(.horizontal, 10).padding(.vertical, 2)
+
             Button {
-                NSApp.activate()
-                openWindow(id: "pdf-conversion")
+                openTool("plugin-manager")
             } label: {
-                menuLabel("PDF转换工具", icon: "doc.text")
+                menuLabel("插件管理", icon: "puzzlepiece.extension")
             }
             .buttonStyle(MenuRowButtonStyle())
 
-            keepAwakeRow
-
-            Divider().padding(.horizontal, 10).padding(.vertical, 2)
             Button {
                 NSApp.terminate(nil)
             } label: {
@@ -76,30 +108,30 @@ private struct StatusMenu: View {
         }
     }
 
-    private var keepAwakeRow: some View {
+    private func openTool(_ id: String) {
+        panelAnchor.window?.close()
+        NSApp.activate()
+        openWindow(id: id)
+    }
+
+    private func keepAwakeRow(_ item: InstalledPlugin) -> some View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 menuIcon("moon.zzz")
-                Text(L10n.text("防止休眠"))
+                Text(item.package.manifest.displayName)
                 Circle()
-                    .fill(keepAwake.isActive ? Color(nsColor: .systemGreen) : Color(nsColor: .systemGray))
+                    .fill(plugins.active(item.id) ? Color(nsColor: .systemGreen) : Color(nsColor: .systemGray))
                     .frame(width: 7, height: 7)
                 Spacer(minLength: 4)
             }
             .contentShape(Rectangle())
-            .onTapGesture { setKeepAwake(!keepAwake.isActive) }
+            .onTapGesture { setKeepAwake(item.id, !plugins.active(item.id)) }
             .accessibilityHidden(true)
 
-            Toggle(L10n.text("防止休眠"), isOn: Binding(
-                get: { keepAwake.isActive },
-                set: setKeepAwake
+            HappyHorseSwitch(title: item.package.manifest.displayName, isOn: Binding(
+                get: { plugins.active(item.id) },
+                set: { setKeepAwake(item.id, $0) }
             ))
-            .labelsHidden()
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .fixedSize()
-            .scaleEffect(Self.switchScale)
-            .frame(width: 36, height: 24)
         }
         .padding(.horizontal, 10)
         .frame(minHeight: 30)
@@ -121,14 +153,32 @@ private struct StatusMenu: View {
             .accessibilityHidden(true)
     }
 
-    private func setKeepAwake(_ enabled: Bool) {
+    private func setKeepAwake(_ id: String, _ enabled: Bool) {
         do {
-            try keepAwake.setEnabled(enabled)
+            if enabled, let item = plugins.store.items.first(where: { $0.id == id }), !item.powerAllowed {
+                let alert = NSAlert()
+                alert.messageText = L10n.text("允许“%@”控制空闲休眠？", item.package.manifest.displayName)
+                alert.informativeText = L10n.text("开启菜单开关时，防止 Mac 因空闲而休眠或熄屏。")
+                alert.addButton(withTitle: L10n.text("允许"))
+                alert.addButton(withTitle: L10n.text("取消"))
+                NSApp.activate()
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                try plugins.setPowerAllowed(id, true)
+            }
+            try plugins.toggle(id, on: enabled)
         } catch {
             NSApp.activate()
             NSAlert(error: error).runModal()
         }
     }
+}
+
+// The source window stays identifiable even when the tool already has a key window.
+private struct MenuPanelAnchor: NSViewRepresentable {
+    let view: NSView
+
+    func makeNSView(context: Context) -> NSView { view }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 private struct MenuRowButtonStyle: ButtonStyle {
@@ -150,17 +200,11 @@ private struct MenuRowButtonStyle: ButtonStyle {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let pdfTool = PDFConversionModel()
-    let keepAwake = KeepAwake()
+    let plugins = PluginManager()
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        pdfTool.importing || pdfTool.exporting ? .terminateCancel : .terminateNow
-    }
-
     func applicationWillTerminate(_ notification: Notification) {
-        try? keepAwake.setEnabled(false)
-        pdfTool.cleanUp()
+        plugins.stopAll()
     }
 }

@@ -1,0 +1,17 @@
+{
+  "format": 2,
+  "id": "640daf11-8a8c-41c5-948b-31e290a1ad01",
+  "build": 4,
+  "name": {
+    "zh-Hans": "防止休眠",
+    "en": "Keep Awake"
+  },
+  "action": "process.toggle",
+  "permissions": [
+    "power.assertions"
+  ],
+  "summary": {
+    "zh-Hans": "打开开关后，让 Mac 在闲置时保持唤醒和亮屏。",
+    "en": "Turn on the switch to keep your Mac and display awake while idle."
+  }
+}
