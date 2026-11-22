@@ -20,6 +20,10 @@
 
 开启后防止 Mac 因空闲进入休眠或熄屏。关闭开关或退出快乐马后，恢复系统原有行为。
 
+## 插件开发
+
+插件平台处于设计阶段。想为快乐马制作工具的作者，可以从[插件开发指南与字数统计示例](docs/plugins/README.md)了解拟定的接入、分享和上架流程。
+
 ## 本地构建
 
 需要 Apple Command Line Tools，以及单独提供的两个离线组件，请放在 `Resources/OfflineOffice.dmg` 和 `Resources/LegacyOffice.dmg`。源码仓库不包含组件二进制。

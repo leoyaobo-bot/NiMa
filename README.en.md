@@ -20,6 +20,10 @@ The menu offers PDF Conversion Tool, Keep Awake, and Quit. Both tools work witho
 
 Turn this on to prevent idle sleep and keep the display awake. Turn it off or quit Happy Horse to restore normal system behavior.
 
+## Plugin development
+
+The plugin platform is in design. See the [plugin author guide and text counter example](docs/plugins/README.en.md) for the proposed authoring, sharing, and publishing workflow.
+
 ## Build locally
 
 Install the Apple Command Line Tools and place the separately supplied offline components at `Resources/OfflineOffice.dmg` and `Resources/LegacyOffice.dmg`. The source repository does not include these binaries.

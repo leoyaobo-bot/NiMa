@@ -1,0 +1,23 @@
+{
+  "name": {
+    "zh-Hans": "字数统计",
+    "en": "Text Counter"
+  },
+  "entry": "window",
+  "permissions": [],
+  "inputs": [
+    { "id": "text", "type": "multilineText" }
+  ],
+  "outputs": [
+    {
+      "label": { "zh-Hans": "字符数", "en": "Characters" },
+      "onChangeOf": "text",
+      "action": "countCharactersExcludingLineBreaks"
+    },
+    {
+      "label": { "zh-Hans": "行数", "en": "Lines" },
+      "onChangeOf": "text",
+      "action": "countLinesZeroWhenEmpty"
+    }
+  ]
+}
