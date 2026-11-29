@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import CryptoKit
 import Darwin
 import Observation
@@ -17,7 +18,12 @@ struct PluginManifest: Codable {
     var program: Data? = nil
     var review: Data? = nil
     var files: [PluginFile]? = nil
-    var isWindow: Bool { format == 3 }
+    var html: String? = nil
+    var iconPNG: Data? = nil
+    var isPHK: Bool { (4...6).contains(format) }
+    var opensWindow: Bool { isWindow || format == 4 }
+    var isWindow: Bool { format == 3 || format == 6 }
+    var authorWindow: Bool { format == 6 }
 
     private func localized(_ values: [String: String]) -> String? {
         let preferred = Bundle.preferredLocalizations(from: ["en", "zh-Hans"]).first ?? "zh-Hans"
@@ -52,12 +58,15 @@ struct PluginPackage {
 
     static let sizeLimit = 1024 * 1024
     let manifest: PluginManifest
+    let iconImage: CGImage?
     let publisher: Data
     let bytes: Data
     var payloadURL: URL? = nil
+    var compressedSize: Int64? = nil
     var id: String { manifest.id.lowercased() }
 
     var packageSize: Int64 {
+        if let compressedSize { return compressedSize }
         guard let files = manifest.files else { return Int64(bytes.count) }
         // Window packages contain the magic, a four-byte receipt length, the receipt and raw files.
         return files.reduce(Int64(Self.windowMagic.count + 4 + bytes.count)) { $0 + Int64($1.size) }
@@ -68,18 +77,49 @@ struct PluginPackage {
         return manifest.authorName ?? L10n.text("未署名作者")
     }
 
+    static func readDropped(_ urls: [URL]) throws -> PluginPackage {
+        guard urls.count == 1, let url = urls.first, url.isFileURL,
+              url.pathExtension.lowercased() == "phk",
+              try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        else { throw PluginError.dropFile }
+        let package = try read(url)
+        guard package.manifest.isPHK else { throw PluginError.invalid }
+        return package
+    }
+
     static func read(_ url: URL) throws -> PluginPackage {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        if try handle.read(upToCount: windowMagic.count) == windowMagic {
+        let header = try handle.read(upToCount: windowMagic.count)
+        if header?.starts(with: [0x50,0x4b,0x03,0x04]) == true {
+            try handle.seek(toOffset: 0)
+            if let container = try WindowArchive.open(handle) {
+                let receipt = try readReceipt(handle)
+                var package = try decode(receipt)
+                guard package.manifest.authorWindow, let files = package.manifest.files,
+                      files.reduce(4 + receipt.count, { $0 + $1.size }) == container.size else { throw PluginError.invalid }
+                package.payloadURL = url
+                package.compressedSize = Int64(container.archiveSize)
+                return package
+            }
+            try handle.seek(toOffset: 0)
+            let limit = sizeLimit + 4096
+            let archive = try handle.read(upToCount: limit + 1) ?? Data()
+            guard archive.count <= limit else { throw PluginError.invalid }
+            var package = try decode(PHKArchive.envelope(archive))
+            package.compressedSize = Int64(archive.count)
+            guard package.manifest.isPHK, !package.manifest.isWindow else { throw PluginError.invalid }
+            return package
+        }
+        if header == windowMagic {
             var package = try decode(readReceipt(handle))
-            guard package.manifest.isWindow else { throw PluginError.invalid }
+            guard package.manifest.format == 3 else { throw PluginError.invalid }
             package.payloadURL = url
             return package
         }
         try handle.seek(toOffset: 0)
         let package = try decode(handle.read(upToCount: sizeLimit + 1) ?? Data())
-        guard !package.manifest.isWindow else { throw PluginError.invalid }
+        guard !package.manifest.opensWindow, !package.manifest.isPHK else { throw PluginError.invalid }
         return package
     }
 
@@ -91,7 +131,24 @@ struct PluginPackage {
               key.isValidSignature(envelope.signature, for: envelope.manifest)
         else { throw PluginError.invalid }
         let manifest = try parseManifest(envelope.manifest)
-        return PluginPackage(manifest: manifest, publisher: envelope.publicKey, bytes: bytes)
+        let iconImage = try manifest.iconPNG.map(decodeIcon)
+        return PluginPackage(manifest: manifest, iconImage: iconImage, publisher: envelope.publicKey, bytes: bytes)
+    }
+
+    private static func decodeIcon(_ data: Data) throws -> CGImage {
+        guard data.count <= 128 * 1024, data.starts(with: [137,80,78,71,13,10,26,10]),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) == 1,
+              let meta = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = meta[kCGImagePropertyPixelWidth] as? Int, (1...512).contains(width),
+              meta[kCGImagePropertyPixelHeight] as? Int == width,
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: 96,
+                kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary), CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete
+        else { throw PluginError.invalid }
+        return image
     }
 
     static func parseManifest(_ data: Data) throws -> PluginManifest {
@@ -113,6 +170,10 @@ struct PluginPackage {
             try manifest.validateSummary()
             base.insert("summary")
         }
+        var keys = Set(fields.keys)
+        if keys.remove("iconPNG") != nil {
+            guard manifest.isPHK, manifest.iconPNG != nil else { throw PluginError.invalid }
+        }
         switch manifest.format {
         case 1:
             guard Set(fields.keys) == base, manifest.action == "power.preventIdleSleep" else { throw PluginError.invalid }
@@ -126,6 +187,26 @@ struct PluginPackage {
             guard Set(fields.keys) == base.union(["permissions","files"]), manifest.action == "application.window",
                   manifest.permissions == ["files.userSelected"], let files = manifest.files,
                   PluginFile.validInventory(files) else { throw PluginError.invalid }
+        case 6:
+            guard keys == ["format","id","build","name","authorName","summary","action","permissions","files"],
+                  manifest.authorName != nil, manifest.summary != nil, manifest.action == "native.window",
+                  manifest.permissions == ["native.application"], let files = manifest.files,
+                  PluginFile.validInventory(files) else { throw PluginError.invalid }
+        case 4:
+            guard keys == ["format","id","build","name","authorName","summary","action","permissions","html"],
+                  manifest.action == "web.offline", manifest.permissions == [],
+                  let page = manifest.html, !page.isEmpty, page.utf8.count <= 512 * 1024,
+                  manifest.authorName!.count <= 32, manifest.name.values.allSatisfy({ $0.count <= 24 }),
+                  manifest.summary!.values.allSatisfy({ $0.count <= 120 }) else { throw PluginError.invalid }
+        case 5:
+            guard keys == ["format","id","build","name","summary","authorName","action","permissions","program"],
+                  manifest.action == "native.toggle", let author = manifest.authorName, author.count <= 32,
+                  let summary = manifest.summary, summary.values.allSatisfy({ $0.count <= 120 }),
+                  manifest.name.values.allSatisfy({ $0.count <= 24 }),
+                  manifest.permissions == [] || manifest.permissions == ["power.assertions"],
+                  let code = manifest.program, code.count >= 32, code.count <= 512 * 1024,
+                  code.starts(with: [0xcf,0xfa,0xed,0xfe, 0x0c,0,0,1]),
+                  Array(code[12..<16]) == [2,0,0,0] else { throw PluginError.invalid }
         default: throw PluginError.invalid
         }
         return manifest
@@ -142,6 +223,7 @@ struct PluginPackage {
 }
 
 enum PluginAccess: String {
+    case native = "native.application"
     case files = "files.userSelected"
     case power = "power.assertions"
 }
@@ -161,17 +243,18 @@ struct InstalledPlugin: Identifiable {
 
     func allows(_ access: PluginAccess) -> Bool {
         switch access {
-        case .files: return filesAllowed
+        case .native, .files: return filesAllowed
         case .power: return powerAllowed
         }
     }
 }
 
 enum PluginError: LocalizedError {
-    case summary, invalid, publisher, version, storage, active, changed, permission, unreviewed, worker, windowOpen, fileAccess
+    case dropFile, summary, invalid, publisher, version, storage, active, changed, permission, unreviewed, worker, windowOpen, fileAccess
     var errorDescription: String? {
         let key: String
         switch self {
+        case .dropFile: key = "请一次拖入一个 .phk 安装包。"
         case .summary: return L10n.text("请填写中英文工具描述，每项最多 240 个字符。")
         case .windowOpen: key = "请先关闭插件窗口，完成当前任务后重试。"
         case .fileAccess: key = "请先允许插件处理所选文件。"
@@ -196,6 +279,7 @@ final class PluginStore {
         let enabled: Bool
         let powerAllowed: Bool?
         let filesAllowed: Bool?
+        var compressedSize: Int64? = nil
     }
     private let file: URL
     let officialKey: Data
@@ -229,7 +313,8 @@ final class PluginStore {
             var seen: Set<String> = []
             for record in records {
                 do {
-                    let package = try PluginPackage.decode(record.bytes)
+                    var package = try PluginPackage.decode(record.bytes)
+                    if package.manifest.isPHK { package.compressedSize = record.compressedSize }
                     try verifyPublisher(package)
                     guard seen.insert(package.id).inserted else { throw PluginError.storage }
                     items.append(InstalledPlugin(package: package, enabled: record.enabled, powerAllowed: record.powerAllowed ?? false, filesAllowed: record.filesAllowed ?? false))
@@ -245,11 +330,12 @@ final class PluginStore {
     }
 
     private func verifyPublisher(_ package: PluginPackage) throws {
-        if package.manifest.isWindow && package.publisher != officialKey { throw PluginError.unreviewed }
+        if package.manifest.format == 3 && package.publisher != officialKey { throw PluginError.unreviewed }
         if [PluginManifest.keepAwakeID, PluginManifest.pdfID].contains(package.id) && package.publisher != officialKey {
             throw PluginError.publisher
         }
-        if let program = package.manifest.program, package.publisher != officialKey {
+        // Only the format 5 isolated switch runner accepts author-built code.
+        if package.manifest.format != 5, let program = package.manifest.program, package.publisher != officialKey {
             guard let receipt = package.manifest.review,
                   let approved = try? PluginPackage.decode(receipt), approved.publisher == officialKey,
                   approved.manifest.program == program,
@@ -272,7 +358,8 @@ final class PluginStore {
     }
 
     func verifiedApplication(for package: PluginPackage) throws -> URL {
-        guard package.manifest.isWindow, package.publisher == officialKey else { throw PluginError.unreviewed }
+        try verifyPublisher(package)
+        guard package.manifest.isWindow else { throw PluginError.unreviewed }
         let app = applicationURL(package)
         try package.verifyApplication(app)
         return app
@@ -282,7 +369,7 @@ final class PluginStore {
         try validateInstall(package)
         var next = items
         if let i = next.firstIndex(where: { $0.id == package.id }) {
-            next[i] = InstalledPlugin(package: package, enabled: next[i].enabled, powerAllowed: next[i].powerAllowed, filesAllowed: next[i].filesAllowed)
+            next[i] = InstalledPlugin(package: package, enabled: next[i].enabled, powerAllowed: next[i].requestedAccess.contains(.power) && next[i].powerAllowed, filesAllowed: next[i].package.manifest.format == package.manifest.format && next[i].filesAllowed)
         } else {
             next.append(InstalledPlugin(package: package, enabled: true))
         }
@@ -323,7 +410,7 @@ final class PluginStore {
 
     private func save(_ next: [InstalledPlugin], rollback: () -> Void = {}, prepare: () throws -> Void = {}) throws {
         guard !loadFailed else { throw PluginError.storage }
-        let records = next.map { Record(bytes: $0.package.bytes, enabled: $0.enabled, powerAllowed: $0.powerAllowed, filesAllowed: $0.filesAllowed) } + unreadable
+        let records = next.map { Record(bytes: $0.package.bytes, enabled: $0.enabled, powerAllowed: $0.powerAllowed, filesAllowed: $0.filesAllowed, compressedSize: $0.package.compressedSize) } + unreadable
         let data = try JSONEncoder().encode(records)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let lock = open(file.appendingPathExtension("lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)

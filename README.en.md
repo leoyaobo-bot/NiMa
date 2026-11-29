@@ -2,49 +2,52 @@
 
 [简体中文](README.md)
 
-**Happy Horse is a macOS menu bar platform for everyday office plugins.** Developers package a tool’s code and resources in a standalone `.hhplugin` file. People install the tools they need. Happy Horse verifies signatures, manages permissions, runs plugins, and handles updates. Authors can release a new version of one tool, and users can install or update it without restarting the host.
+**Build a tool with AI that works the way you do. Keep it in your Mac menu bar.**
 
-For example, someone who only wants to keep their Mac awake can install Keep Awake on its own. If they later need to convert a document, they can add PDF Conversion. Its converters ship inside the PDF plugin and work offline from the first use.
+Happy Horse is a macOS menu bar platform for third-party apps. Install a tool someone else has made, or build your own with the AI coding assistant you already use. A tool can be as small as a switch or have a window of its own. Keep it for yourself, or share it with someone who needs it too.
 
-## Two plugins, two ways to build a tool
+## Start with something you wish your Mac could do
 
-| Plugin type | What the package contains | How the host runs it |
-| --- | --- | --- |
-| Menu bar switch · Keep Awake | A small executable acquires and releases system and display sleep assertions. [Example source](Examples/KeepAwake/worker.c) | Happy Horse displays a switch based on the manifest. Once the user grants permission, turning it on starts a restricted worker process. Turning it off stops the worker. |
-| Standalone window · PDF Conversion | The preview window, page selection, watermarking, and offline Office converters ship together. [Plugin source](Plugins/PDFConversion) | Happy Horse provides the menu entry and opens the plugin’s window after permission is granted. The plugin handles conversion and export. |
+Say you're presenting in a meeting and keep nudging the mouse so the display stays on. Here's what you might ask your AI assistant:
 
-## Build and install your first plugin
+> @NiuMaStore Make me a switch for presentations and put it in the Happy Horse menu. When it's on, keep my display awake even if I don't touch the computer for an hour. When I turn it off, restore my usual sleep settings. Show me the prototype first.
 
-On an Apple silicon Mac running macOS 15 or later, install the Xcode Command Line Tools and build the host from the repository root:
+Open **Settings → Quick Start** in Happy Horse. Copy the installation prompt in the first step and send it to your AI coding assistant to install the NiuMaStore skill. In the second step, edit the example to describe your own idea, click **Copy for AI**, and paste it into the same chat.
+
+Once you've tried the prototype, you might ask, “Can you add an option to turn it off automatically after 30 minutes?” When it feels right, ask the assistant to implement and package it. **Drag the resulting `.phk` file into App Management**, confirm the installation, and open your tool from the Happy Horse menu. To change it later, describe the change to your assistant and install the updated package.
+
+## Pick up a ready-made tool
+
+Open **Settings → App Management → App Market** to search for and install apps. Happy Horse ships as the platform alone, so you choose which tools take up space on your Mac.
+
+| In the market | What you can do with it |
+| --- | --- |
+| Keep Awake | Flip the menu switch before presenting to keep your Mac and display awake while idle. Switch it off afterwards to restore your usual sleep settings. |
+| PDF Conversion Tool | Drag a Word document, PowerPoint presentation, or image into the window. Preview it, select pages, add a watermark, and export a PDF. Conversion works offline once installed. |
+
+Update individual tools in the market. Under **App Management → Installed**, you can review permissions, disable a tool, or uninstall it. [Browse the NiuMaStore catalog](https://github.com/leoyaobo-bot/NiuMaStore/tree/main/apps)
+
+## Share it with someone who needs it
+
+Send a colleague the signed `.phk` file and they can drag it into Happy Horse to install it. To reach more people, expand the optional third step in Quick Start and ask your assistant to submit the app to NiuMaStore using **your own GitHub account**. Once reviewed and published, the app is available in the market. You can submit updates under the same author identity. [Submit an app](https://github.com/leoyaobo-bot/NiuMaStore/tree/main/submissions)
+
+## For app authors and platform developers
+
+- **Build your own app.** Keep its code and resources in a separate project and bundle them in a `.phk`. Happy Horse supports offline web tools, native menu switches, and native window apps. You can bring an existing tool to Happy Horse without editing the host's source. [NiuMaStore skill](https://github.com/leoyaobo-bot/NiuMaStore/tree/main/skill/niuma-app) · [Author guide](docs/plugins/quick-start.en.md) · [Native window integration (Chinese)](docs/plugins/native-window.md)
+- **Work on Happy Horse itself.** This repository contains the menu bar interface, settings, app installation and runtime, permissions, and updates. The two featured tools are maintained separately. Installing either from the market requires **Happy Horse build 24 or later**.
+
+On an Apple silicon Mac running macOS 15 or later, install the Xcode Command Line Tools. From this directory, build and check the platform bundle:
 
 ```sh
 ./scripts/build.sh
+bash scripts/test-host-bundle.sh
 ```
 
-1. **Run the official example.** Open `build/快乐马.app`. Under **Manage Plugins → Install from File…**, select the adjacent `KeepAwake.hhplugin`. The Keep Awake switch appears in the menu bar panel.
-2. **Make your own package.** Open **Manage Plugins → Installed → Create Example…**. Keep the generated plugin ID, enter the name and description in English and Simplified Chinese, save the description, then choose **Export Plugin…**. Happy Horse signs the package with an author identity stored in your Mac’s Keychain. It creates this identity on your first export without requiring an account.
-3. **Try an independent update.** Install your exported plugin. Reopen the saved description, edit its text, increase `build`, and export with the same author identity. Turn off your plugin’s Keep Awake switch, then import the new package. The version changes under **Installed**.
+The app is at `build/快乐马.app`. Happy Horse checks for client updates at launch. When one is available, click the up-arrow next to Settings in the menu panel to download, verify, install, and reopen the app. Run it from a writable folder. [Client releases](https://github.com/leoyaobo-bot/HappyHorse-Releases/releases)
 
-Personal packages made with the template reuse the reviewed Keep Awake executable. New native code requires a trusted publisher’s signature. The current local market lists the two official plugins, PDF Conversion and Keep Awake. For manifest fields, signing rules, and packaging instructions, see the [plugin author guide](docs/plugins/README.en.md).
+<details>
+<summary>Platform test channel and distribution</summary>
 
-## Distribution and permissions
+Builds use the stable update channel by default. Run `NIUMA_UPDATE_CHANNEL=test ./scripts/build.sh` to build for the test channel. For distribution, set `NIUMA_SIGN_IDENTITY` to your Developer ID Application signing identity, then run `./scripts/package-dmg.sh` with the same identity and a configured Keychain notary profile in `NIUMA_NOTARY_PROFILE`.
 
-- **Share a file.** Send a signed `.hhplugin` to someone who can import it offline with **Install from File…**. Updates keep the plugin ID and publisher identity and use a higher build number.
-- **Use a local market.** Place the signed `catalog.json` and its packages in one folder, then select it under **Plugin Market → Choose Market Folder…**. Users can install or update a tool in one click. The completed action shows **✓ Installed**.
-- **Manage access per plugin.** Under **Installed → View Permissions**, users can allow PDF Conversion to process selected files or allow Keep Awake to control idle sleep. Plugins can also be disabled or uninstalled from the Installed tab.
-
-### Build the complete market as a maintainer
-
-Prepare Python 3, OpenSSL 3, the signing key corresponding to the host’s trusted publisher, and the separately supplied `Resources/OfflineOffice.dmg` and `Resources/LegacyOffice.dmg`. After building the host, set `NIUMA_PLUGIN_SIGNING_KEY` and `NIUMA_OPENSSL`, then run:
-
-```sh
-./scripts/build-pdf-plugin.sh
-python3 scripts/build-market.py build --key "$NIUMA_PLUGIN_SIGNING_KEY" --openssl "$NIUMA_OPENSSL"
-./scripts/test-market.sh build
-./scripts/test-plugins.sh
-./scripts/test-pdf.sh
-```
-
-## Downloads and versions
-
-This guide covers the plugin platform on `main` (host build 14). Build from source as described above to try it. The published v0.1.3 DMG contains the earlier release with both tools built in. [Download v0.1.3](https://github.com/leoyaobo-bot/NiuMa/releases/tag/v0.1.3)
+</details>

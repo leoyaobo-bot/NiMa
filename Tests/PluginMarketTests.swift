@@ -1,6 +1,26 @@
 import Foundation
 import CryptoKit
 
+// Exercise the HTTPS client without publishing fixtures or using a public server.
+private final class MarketFixtureProtocol: URLProtocol {
+    static var directory: URL!
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "market.example" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let filename = url.lastPathComponent
+        do {
+            let bytes = try Data(contentsOf: Self.directory.appendingPathComponent(filename), options: .mappedIfSafe)
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Content-Length": String(bytes.count)])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: bytes)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch { client?.urlProtocol(self, didFailWithError: error) }
+    }
+    override func stopLoading() {}
+}
+
 @main
 struct PluginMarketTests {
     @MainActor static func main() async throws {
@@ -8,7 +28,32 @@ struct PluginMarketTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let manager = PluginManager(directory: root, sampleURL: nil, windowURL: nil)
+        let manager = PluginManager(directory: root)
+        if let flag = CommandLine.arguments.firstIndex(of: "--native-catalog") {
+            let key = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[flag + 1]))
+            MarketFixtureProtocol.directory = source
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [MarketFixtureProtocol.self]
+            let session = URLSession(configuration: config)
+            defer { session.invalidateAndCancel() }
+            let remote = URL(string: "https://market.example/apps/")!
+            let catalog = try await PluginMarket.fetch(directory: remote, key: key, session: session)
+            precondition(Set(catalog.entries.compactMap(\.action)) == ["native.window", "native.toggle"])
+            for entry in catalog.entries {
+                precondition(entry.state(installed: nil, host: 23) == .incompatible)
+                var mismatched = entry
+                mismatched.action = nil
+                precondition((try? mismatched.package(in: source, publisher: key)) == nil)
+                try await manager.installFromMarket(entry, directory: remote, hostBuild: 24, session: session)
+                let item = manager.store.items.first { $0.id == entry.id }!
+                precondition(!item.filesAllowed && !item.powerAllowed)
+                if item.package.manifest.authorWindow {
+                    _ = try manager.store.verifiedApplication(for: item.package)
+                }
+                print("PASS native market download, install and initial permissions:", entry.filename)
+            }
+            return
+        }
         let market = try PluginMarket.load(directory: source, key: manager.store.officialKey)
         precondition(market.entries.map(\.id) == [PluginManifest.pdfID, PluginManifest.keepAwakeID])
         let pdf = market.entries[0], awake = market.entries[1]
@@ -19,6 +64,25 @@ struct PluginMarketTests {
             precondition(manifest.name == entry.name && manifest.summary == entry.summary)
             precondition(manifest.displaySummary == entry.localized(entry.summary))
         }
+        precondition(manager.store.items.isEmpty && manager.sample == nil)
+        let remote = try PluginMarket.onlineDirectory("https://market.example/plugins/catalog.json")
+        precondition(remote.path == "/plugins")
+        precondition((try? PluginMarket.onlineDirectory("http://market.example")) == nil)
+        MarketFixtureProtocol.directory = source
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MarketFixtureProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let online = try await PluginMarket.fetch(directory: remote, key: manager.store.officialKey, session: session)
+        let onlineManager = PluginManager(directory: root.appendingPathComponent("online"))
+        precondition(online.entries.count == 2 && onlineManager.store.items.isEmpty)
+        for entry in online.entries {
+            try await onlineManager.installFromMarket(entry, directory: remote, hostBuild: 14, session: session)
+        }
+        let window = onlineManager.store.items.first { $0.package.manifest.isWindow }!
+        _ = try onlineManager.store.verifiedApplication(for: window.package)
+        precondition(onlineManager.sample?.manifest.program != nil)
+        print("PASS HTTPS catalog and on-demand installation of both verified packages (fixture transport)")
         var personal = try PluginPackage.read(source.appendingPathComponent(awake.filename)).manifest
         personal.authorName = "Studio A"
         let authorKey = Curve25519.Signing.PrivateKey()
@@ -54,7 +118,7 @@ struct PluginMarketTests {
         precondition(installed.package.manifest.build == awake.build && !installed.enabled && installed.powerAllowed)
         precondition(installed.requestedAccess == [.power] && installed.allows(.power))
         try manager.setPowerAllowed(awake.id, false)
-        let reopened = PluginManager(directory: root, sampleURL: nil, windowURL: nil)
+        let reopened = PluginManager(directory: root)
         precondition(reopened.store.items.first { $0.id == pdf.id }?.package.packageSize == pdf.size)
         precondition(reopened.store.items.allSatisfy { item in item.requestedAccess.allSatisfy { !item.allows($0) } })
         precondition(awake.state(installed: awake.build + 1, host: 11) == .installed)
@@ -73,7 +137,7 @@ struct PluginMarketTests {
         var bytes = try Data(contentsOf: source.appendingPathComponent(awake.filename))
         bytes[bytes.count - 1] ^= 1
         try bytes.write(to: damaged.appendingPathComponent(awake.filename))
-        let fresh = PluginManager(directory: root.appendingPathComponent("fresh"), sampleURL: nil, windowURL: nil)
+        let fresh = PluginManager(directory: root.appendingPathComponent("fresh"))
         do { try await fresh.installFromMarket(awake, directory: damaged, hostBuild: 11); fatalError("Accepted damaged package") }
         catch { precondition(fresh.store.items.isEmpty && !fresh.installing) }
         try await fresh.installFromMarket(awake, directory: source, hostBuild: 11)

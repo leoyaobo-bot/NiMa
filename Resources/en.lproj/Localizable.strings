@@ -21,7 +21,6 @@
 "已安装相同或更高版本。" = "The same or a newer build is already installed.";
 "插件记录无法读取，请检查本机插件目录。" = "Could not read plugin records. Check the local plugin directory.";
 "请先关闭正在使用的插件开关，再更新。" = "Turn off the active plugin before updating.";
-"制作示例…" = "Create Example…";
 "制作防止休眠插件" = "Create a Keep Awake Plugin";
 "填写中英文工具名称和描述。更新时沿用原 ID，并增加构建号。" = "Enter the tool name and description in both languages. Keep the original ID and increase the build number for updates.";
 "打开描述…" = "Open Description…";
@@ -72,3 +71,117 @@
 "未署名作者" = "Unnamed author";
 "正在安装…" = "Installing…";
 "正在更新…" = "Updating…";
+
+"线上市场" = "Online Market";
+
+"市场来源" = "Market Source";
+
+"设置线上市场…" = "Set Online Market…";
+
+"线上市场地址" = "Online Market URL";
+
+"使用此市场" = "Use Market";
+
+"在「市场来源」中添加线上地址，或选择本地市场目录。" = "Add an online address or choose a local folder under Market Source.";
+
+"请输入有效的 HTTPS 市场地址。" = "Enter a valid HTTPS market address.";
+
+"下载失败，请检查市场地址或稍后重试。" = "Download failed. Check the market address or try again later.";
+
+"请先安装或更新独立的防止休眠插件。" = "Install or update the standalone Keep Awake plugin first.";
+"设置" = "Settings";
+"应用管理" = "App Management";
+"应用市场" = "App Market";
+"检查应用更新" = "Check for App Updates";
+"快速接入" = "Quick Start";
+"版本 %@" = "Version %@";
+"从「防止休眠」示例开始" = "Start with the Keep Awake example";
+"安装官方示例后，可以复用它的开关和运行程序。" = "Install the official example to reuse its toggle and executable.";
+"前往应用市场" = "Go to App Market";
+"填写应用信息" = "Enter app details";
+"打包与试装" = "Package and test";
+"导出签名的 .hhplugin 文件，然后在「应用管理」中选择「从文件安装…」，检查功能和授权。" = "Export a signed .hhplugin file. In App Management, choose Install from File to test its features and permissions.";
+"已导出，可从应用管理中安装。" = "Exported. Install the file from App Management.";
+"快乐马 %@ 可供更新" = "Happy Horse %@ is available";
+"安装应用前需要更新快乐马" = "Update Happy Horse to install apps";
+"模拟更新完成" = "Demo update complete";
+"已是最新版本" = "You're up to date";
+"演示场景" = "Demo scenario";
+"建议更新" = "Recommended update";
+"强制更新" = "Required update";
+"已安装 %@（构建 %d）" = "Installed %@ (build %d)";
+"新版让应用安装进度更清晰。你可以继续使用当前版本，方便时再更新。" = "This release makes installation progress easier to follow. You can keep using this version and update later.";
+"更新至 %@ 后可继续安装应用。新版修复了安装包的签名校验问题，已安装的工具仍可使用。" = "Update to %@ to continue installing apps. This release fixes package signature verification. Installed tools remain available.";
+"已模拟更新至 %@，可以继续安装应用。" = "The demo update to %@ is complete. You can now install apps.";
+"本地演示，仅预览更新流程。" = "Local preview. Update actions are simulated.";
+"返回设置" = "Back to Settings";
+"稍后提醒" = "Remind Me Later";
+"更新并重新打开" = "Update and Reopen";
+"立即更新" = "Update Now";
+"暂时无法检查更新" = "Unable to check for updates";
+"此版本尚未接入客户端更新服务。" = "The update service is not yet configured for this version.";
+"正在检查更新…" = "Checking for updates…";
+"正在下载并校验安装包…" = "Downloading and verifying the installer…";
+"未能打开更新安装包" = "Could not open the update installer";
+"无法获取或验证更新清单，请稍后重试。" = "Could not retrieve or verify the update feed. Try again later.";
+"请检查网络并重试下载。" = "Check your connection and retry the download.";
+"更新后可继续安装应用，已安装的工具仍可使用。" = "Update to install apps. Installed tools remain available.";
+"关闭" = "Close";
+"重试" = "Retry";
+"下载安装包" = "Download Installer";
+"正在安装更新…" = "Installing update…";
+"正在重新打开快乐马…" = "Reopening Happy Horse…";
+"更新未完成" = "Update did not finish";
+"请先关闭工具窗口，等待应用安装完成，再试一次。" = "Close open tool windows and wait for app installations to finish, then try again.";
+"当前位置无法替换应用。请将快乐马安装到可写入的应用程序文件夹，从那里打开后重试。" = "This copy cannot be replaced here. Move Happy Horse to a writable Applications folder and open it from there.";
+"当前副本已变更或正在多次运行。请退出快乐马后重新打开。" = "This copy has changed or is running multiple times. Quit and reopen Happy Horse.";
+"新版未能打开，已恢复原版本。" = "The update could not launch. Your previous version has been restored.";
+"未能恢复原版本，备份保存在 %@。" = "Could not restore the previous version. Your backup is at %@.";
+"下载或校验失败，请检查网络并重试。" = "Download or verification failed. Check your connection and try again.";
+"无法安装此更新。请检查剩余空间并重试。" = "The update could not be installed. Check available disk space and try again.";
+"新版已安装" = "Update installed";
+"尚未确认新版启动。请退出当前版本，再从原位置打开快乐马。" = "The new version has not finished opening. Quit this version, then reopen Happy Horse from its original location.";
+"退出当前版本" = "Quit This Version";
+"快乐马需要更新" = "Happy Horse needs an update";
+"更新快乐马" = "Update Happy Horse";
+"独立作者签名" = "Independently signed";
+"已复制" = "Copied";
+"安装 NiuMaStore 技能" = "Install the NiuMaStore skill";
+"复制安装指令" = "Copy install instructions";
+"请帮我安装 NiuMaStore 技能：%@" = "Please install the NiuMaStore skill from %@";
+"@NiuMaStore 帮我做一个「防止休眠」开关。我开会投屏时，希望电脑即使没人操作也能保持亮屏。在快乐马菜单里打开开关就保持唤醒，关掉就恢复原来的休眠设置。先让我看看这个开关的原型。" = "@NiuMaStore Help me make a Keep Awake switch. When I present in meetings, I want my computer and its display to stay awake even when idle. Put a switch in the Happy Horse menu. Turning it off should restore my usual sleep settings. Show me a prototype first.";
+"把这条指令发给常用的 AI 编程助手。已经安装过，可以直接做第二步。" = "Send this to your AI coding assistant. Already installed the skill? Skip to step 2.";
+"写下你的工具需求" = "Describe your tool";
+"可以直接改下面的示例，再发给同一个 AI 助手。" = "Edit the example below, then send it to the same assistant.";
+"复制当前工具需求" = "Copy your tool request";
+"把工具上架到应用市场" = "Publish your tool to the App Market";
+"可选" = "Optional";
+"已展开" = "Expanded";
+"已收起" = "Collapsed";
+"试用满意后，可以请 AI 用你的 GitHub 账号投稿。审核上架后，需要这个工具的人就能在快乐马里找到并安装它。" = "Once you’re happy with your tool, ask your AI assistant to submit it using your GitHub account. Once approved and published, anyone who needs it can find and install it in Happy Horse.";
+"投稿指令" = "Submission prompt";
+"复制投稿指令" = "Copy submission prompt";
+"@NiuMaStore 这个版本我已经试用过了。请用我的 GitHub 账号，把这个应用投稿到 NiuMaStore，并把投稿链接发给我。" = "@NiuMaStore I’ve tried this version. Please submit this app to NiuMaStore using my GitHub account and send me the link to the submission.";
+"给 AI 的需求" = "Your prompt for the AI assistant";
+"复制给 AI" = "Copy for AI";
+
+"此应用包含作者的原生程序，开启时会申请控制空闲休眠。" = "This app contains the author’s native program and requests control of idle sleep when turned on.";
+"此应用包含作者的原生程序，在受限进程中运行。" = "This app contains the author’s native program and runs in a restricted process.";
+"作者：%@" = "Author: %@";
+"运行原生应用" = "Run native application";
+"允许运行“%@”？" = "Allow “%@” to run?";
+"原生应用以当前用户权限运行，可以访问文件和网络。请确认信任此作者。" = "This native app runs with your user privileges and can access files and the network. Only continue if you trust the author.";
+"松开以检查 .phk 安装包" = "Drop to review the .phk package";
+"请一次拖入一个 .phk 安装包。" = "Drop one .phk package at a time.";
+"也可以将 .phk 文件拖到此页安装。" = "You can also drag a .phk file onto this page to install it.";
+"暂无上架应用" = "No apps available yet";
+"有应用上架后，会显示在这里。你也可以从本地安装 .phk 文件。" = "New apps will appear here. You can also install a local .phk file.";
+"应用市场暂时不可用" = "The app market is temporarily unavailable";
+"无法获取 NiuMaStore 的应用列表，请检查网络连接后重试。" = "Couldn’t load apps from NiuMaStore. Check your internet connection and try again.";
+"应用清单未通过校验，请稍后重试。" = "The app catalog could not be verified. Try again later.";
+"正在加载应用…" = "Loading apps…";
+"搜索应用" = "Search apps";
+"清除搜索" = "Clear search";
+"没有找到匹配的应用" = "No matching apps";
+"试试其他应用名称、作者或关键词。" = "Try another app name, author, or keyword.";
+"你可以将 .phk 安装包拖到这里。" = "Drop a .phk package here to install it.";

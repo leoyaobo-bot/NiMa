@@ -10,7 +10,9 @@ final class PluginWorker {
     var isRunning: Bool { process.isRunning }
     var pid: Int32 { process.processIdentifier }
 
-    init(program: Data, didExit: @escaping (PluginWorker) -> Void) throws {
+    enum Scope { case reviewed, author(power: Bool) }
+
+    init(program: Data, scope: Scope = .reviewed, didExit: @escaping (PluginWorker) -> Void) throws {
         staging = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent("happyhorse-worker-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false,
@@ -25,7 +27,7 @@ final class PluginWorker {
             free(resolved)
             let output = Pipe()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
-            process.arguments = ["-D", "WORKER=" + executable, "-p", Self.profile, executable]
+            process.arguments = ["-D", "WORKER=" + executable, "-p", Self.profile(for: scope), executable]
             process.environment = [:]
             process.currentDirectoryURL = staging
             process.standardInput = control
@@ -64,16 +66,37 @@ final class PluginWorker {
         try? FileManager.default.removeItem(at: staging)
     }
 
-    private static let profile = """
-    (version 1)
-    (deny default)
-    (import "system.sb")
-    (allow process-exec (literal (param "WORKER")))
-    (allow file-read* (literal (param "WORKER")) (literal "/dev/null"))
-    (allow file-map-executable (literal (param "WORKER")))
-    (allow sysctl-read)
-    (allow mach-lookup (global-name "com.apple.iokit.powerdxpc")
-                       (global-name "com.apple.PowerManagement.control")
-                       (global-name "com.apple.system.notification_center"))
-    """
+    private static func profile(for scope: Scope) -> String {
+        let restrictions: String
+        let power: Bool
+        switch scope {
+        case .reviewed:
+            restrictions = ""
+            power = true
+        case .author(let granted):
+            restrictions = """
+            (deny process-fork)
+            (deny process-exec)
+            (deny network*)
+            (deny mach-lookup)
+            """
+            power = granted
+        }
+        let powerServices = """
+        (allow mach-lookup (global-name "com.apple.iokit.powerdxpc")
+                           (global-name "com.apple.PowerManagement.control")
+                           (global-name "com.apple.system.notification_center"))
+        """
+        return """
+        (version 1)
+        (deny default)
+        (import "system.sb")
+        \(restrictions)
+        (allow process-exec (literal (param "WORKER")))
+        (allow file-read* (literal (param "WORKER")) (literal "/dev/null"))
+        (allow file-map-executable (literal (param "WORKER")))
+        (allow sysctl-read)
+        \(power ? powerServices : "")
+        """
+    }
 }

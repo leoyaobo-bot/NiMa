@@ -15,6 +15,29 @@ struct MarketEntry: Codable, Identifiable {
     let size: Int64
     let sha256: String
     let receiptSHA256: String
+    var authorKey: Data? = nil
+    var authorName: String? = nil
+
+    var version: String? = nil
+    var category: String? = nil
+    var action: String? = nil   // Older signed catalog entries describe offline pages.
+
+    var iconURL: URL {
+        PluginMarket.storeDirectory.appending(path: id).appending(path: "icon.png").appending(queryItems: [URLQueryItem(name: "build", value: String(build))])
+    }
+
+    var displayVersion: String {
+        if let version, !version.isEmpty { return version }
+        return String(build)
+    }
+
+    func matches(_ query: String) -> Bool {
+        let words = query.split(whereSeparator: { $0.isWhitespace })
+        let fields = Array(name.values) + Array(summary.values) + [authorName ?? L10n.text("快乐马官方")]
+        return words.allSatisfy { word in
+            fields.contains { $0.range(of: String(word), options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) != nil }
+        }
+    }
 
     func localized(_ field: [String: String]) -> String {
         let language = Bundle.preferredLocalizations(from: ["en", "zh-Hans"]).first ?? "zh-Hans"
@@ -31,10 +54,16 @@ struct MarketEntry: Codable, Identifiable {
         let root = directory.resolvingSymlinksInPath().standardizedFileURL
         let file = root.appendingPathComponent(filename).resolvingSymlinksInPath().standardizedFileURL
         guard file.deletingLastPathComponent().path == root.path else { throw MarketError.package }
+        return try verifiedPackage(at: file, publisher: publisher)
+    }
+
+    func verifiedPackage(at file: URL, publisher: Data) throws -> PluginPackage {
         let values = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard values.isRegularFile == true, let bytes = values.fileSize, Int64(bytes) == size else { throw MarketError.package }
         let package = try PluginPackage.read(file)
-        guard package.id == id, package.manifest.build == build, package.publisher == publisher,
+        guard package.id == id, package.manifest.build == build, package.publisher == (authorKey ?? publisher),
+              (authorKey == nil || (package.manifest.isPHK && package.manifest.action == (action ?? "web.offline") && package.manifest.authorName == authorName &&
+                package.manifest.name == name && package.manifest.summary == summary)),
               Self.hex(SHA256.hash(data: package.bytes)) == receiptSHA256 else { throw MarketError.package }
         let input = try FileHandle(forReadingFrom: file)
         defer { try? input.close() }
@@ -56,12 +85,15 @@ struct MarketEntry: Codable, Identifiable {
 }
 
 enum MarketError: LocalizedError {
-    case catalog, package, incompatible, missing
+    case catalog, package, incompatible, missing, address, response, legacyWorker
     var errorDescription: String? {
         switch self {
         case .catalog: return L10n.text("插件市场目录的签名或内容无效。")
         case .package: return L10n.text("插件包与市场记录不一致，请重新获取完整的市场文件。")
         case .incompatible: return L10n.text("请先更新快乐马，再安装此插件。")
+        case .address: return L10n.text("请输入有效的 HTTPS 市场地址。")
+        case .response: return L10n.text("下载失败，请检查市场地址或稍后重试。")
+        case .legacyWorker: return L10n.text("请先安装或更新独立的防止休眠插件。")
         case .missing: return L10n.text("请选择包含 catalog.json 的本地市场目录。")
         }
     }
@@ -71,8 +103,42 @@ struct PluginMarket: Codable {
     let schema: Int
     let entries: [MarketEntry]
 
+    static let storeDirectory = URL(string: "https://raw.githubusercontent.com/leoyaobo-bot/NiuMaStore/main/apps/")!
+    static let directoryKey = Data(base64Encoded: "OIoQvKKuZaozFbYqsGiFLfW23GjI2G6dta6oV3NXyNY=")!
+
     static var hostBuild: Int {
         Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
+    }
+
+    static func onlineDirectory(_ text: String) throws -> URL {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), url.scheme?.lowercased() == "https",
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil else { throw MarketError.address }
+        return url.lastPathComponent == "catalog.json" ? url.deletingLastPathComponent() : url
+    }
+
+    static func fetch(directory: URL, key: Data, session: URLSession = .shared) async throws -> Self {
+        if directory.isFileURL { return try load(directory: directory, key: key) }
+        let file = try await download("catalog.json", from: directory, limit: 256 * 1024, session: session)
+        defer { try? FileManager.default.removeItem(at: file) }
+        return try decode(Data(contentsOf: file), key: key)
+    }
+
+    static func download(_ filename: String, from directory: URL, limit: Int64, session: URLSession) async throws -> URL {
+        let base = try onlineDirectory(directory.absoluteString)
+        let request = URLRequest(url: base.appendingPathComponent(filename), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)
+        let (file, response) = try await session.download(for: request, delegate: MarketDownloadLimit(limit: limit))
+        do {
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  http.url?.scheme?.lowercased() == "https" else { throw MarketError.response }
+            let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            guard let size, size > 0, Int64(size) <= limit else { throw MarketError.package }
+            return file
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
     }
 
     static func load(directory: URL, key: Data) throws -> Self {
@@ -81,19 +147,30 @@ struct PluginMarket: Codable {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         let data = try handle.read(upToCount: 256 * 1024 + 1) ?? Data()
+        return try decode(data, key: key)
+    }
+
+    private static func decode(_ data: Data, key: Data) throws -> Self {
         struct Signed: Decodable { let catalog: Data; let signature: Data }
         guard data.count <= 256 * 1024,
               let signed = try? JSONDecoder().decode(Signed.self, from: data),
-              let publisher = try? Curve25519.Signing.PublicKey(rawRepresentation: key),
-              publisher.isValidSignature(signed.signature, for: signed.catalog),
               let market = try? JSONDecoder().decode(Self.self, from: signed.catalog),
               market.schema == 1, market.entries.count <= 128 else { throw MarketError.catalog }
+        func verifies(_ trustedKey: Data) -> Bool {
+            guard let signer = try? Curve25519.Signing.PublicKey(rawRepresentation: trustedKey) else { return false }
+            return signer.isValidSignature(signed.signature, for: signed.catalog)
+        }
+        if !verifies(key) {
+            guard key == PluginManager.samplePublisher, verifies(directoryKey),
+                  market.entries.allSatisfy({ $0.authorKey != nil }) else { throw MarketError.catalog }
+        }
         var seen = Set<String>()
         let chars = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
         for entry in market.entries {
             guard UUID(uuidString: entry.id)?.uuidString.lowercased() == entry.id, seen.insert(entry.id).inserted,
-                  entry.build > 0, entry.minimumHostBuild > 0, (1...600_000_000).contains(entry.size),
-                  entry.filename.hasSuffix(".hhplugin"), !entry.filename.hasPrefix("."), entry.filename.count <= 180,
+                  entry.build > 0, entry.minimumHostBuild > 0,
+                  entry.action == nil || (entry.authorKey != nil && ["native.toggle", "native.window"].contains(entry.action!) && entry.minimumHostBuild >= 24), (1...600_000_000).contains(entry.size),
+                  (entry.authorKey == nil ? entry.filename.hasSuffix(".hhplugin") : (entry.authorKey?.count == 32 && entry.authorName?.isEmpty == false && entry.filename.hasSuffix(".phk") && entry.minimumHostBuild >= 20)), !entry.filename.hasPrefix("."), entry.filename.count <= 180,
                   entry.filename.unicodeScalars.allSatisfy(chars.contains),
                   [entry.sha256, entry.receiptSHA256].allSatisfy({ $0.utf8.count == 64 && $0.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } }),
                   [entry.name, entry.summary].allSatisfy({ Set($0.keys) == ["en","zh-Hans"] && $0.values.allSatisfy { !$0.isEmpty && $0.count <= 240 } })
@@ -101,4 +178,21 @@ struct PluginMarket: Codable {
         }
         return market
     }
+}
+
+private final class MarketDownloadLimit: NSObject, URLSessionDownloadDelegate {
+    let limit: Int64
+    init(limit: Int64) { self.limit = limit }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(request.url?.scheme?.lowercased() == "https" ? request : nil)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        if totalBytesWritten > limit || totalBytesExpectedToWrite > limit { downloadTask.cancel() }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
 }

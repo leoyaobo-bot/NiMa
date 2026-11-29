@@ -19,30 +19,35 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.3</string>
+	<string>0.1.7</string>
 	<key>CFBundleVersion</key>
-	<string>14</string>
-	<key>UTExportedTypeDeclarations</key>
-	<array>
-		<dict>
-			<key>UTTypeIdentifier</key>
-			<string>local.niuma.plugin</string>
-			<key>UTTypeDescription</key>
-			<string>Happy Horse Plugin</string>
-			<key>UTTypeConformsTo</key>
-			<array><string>public.data</string></array>
-			<key>UTTypeTagSpecification</key>
-			<dict>
-				<key>public.filename-extension</key>
-				<array><string>hhplugin</string></array>
-			</dict>
-		</dict>
-	</array>
+	<string>24</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Happy Horse Plugin</string>
+			<key>UTTypeIdentifier</key>
+			<string>local.niuma.plugin</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>hhplugin</string>
+					<string>phk</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>

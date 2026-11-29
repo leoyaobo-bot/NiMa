@@ -17,9 +17,9 @@ struct PluginWorkflowTests {
         let oldFile = root.appendingPathComponent("installed-v1.json")
         let oldBytes = try JSONSerialization.data(withJSONObject: [["bytes": legacy.bytes.base64EncodedString(), "enabled": true]])
         try oldBytes.write(to: oldFile)
-        let manager = PluginManager(directory: root, sampleURL: files[1])
+        let manager = PluginManager(directory: root)
         // Also exercise a standalone package installation with NO bundled example to fall back on.
-        let standalone = PluginManager(directory: root.appendingPathComponent("bare"), sampleURL: nil)
+        let standalone = PluginManager(directory: root.appendingPathComponent("bare"))
         try standalone.install(first)
         try standalone.setPowerAllowed(first.id, true)
         try standalone.toggle(first.id, on: true)
@@ -30,10 +30,7 @@ struct PluginWorkflowTests {
         precondition(manager.store.items.first?.package.manifest.format == 1)
         try expectFailure { try manager.toggle(legacy.id, on: true) }
         try manager.setPowerAllowed(legacy.id, true)
-        try manager.toggle(legacy.id, on: true)
-        precondition(manager.active(legacy.id))
-        try expectFailure { try manager.install(first) }
-        try manager.toggle(legacy.id, on: false)
+        try expectFailure { try manager.toggle(legacy.id, on: true) }
         try manager.install(first)
         try manager.toggle(first.id, on: true)
         try checkPower(manager, package: first)
@@ -45,7 +42,7 @@ struct PluginWorkflowTests {
         try manager.setPowerAllowed(update.id, false)
         precondition(!manager.active(update.id))
         try expectFailure { try manager.toggle(update.id, on: true) }
-        let reader = PluginManager(directory: root, sampleURL: nil)
+        let reader = PluginManager(directory: root)
         precondition(reader.store.items.first?.powerAllowed == false)
         try expectFailure { try manager.install(first) }
 

@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import Security
+import zlib
 
 struct PluginFile: Codable {
     let path: String
@@ -23,6 +24,46 @@ struct PluginFile: Codable {
             total += entry.size
         }
         return total <= 512*1024*1024 && paths.isSuperset(of: ["macos/pluginapp","info.plist","_codesignature/coderesources"])
+    }
+}
+
+// One stored ZIP member. Paths and file boundaries come exclusively from the signed inventory.
+struct WindowArchive {
+    let size: Int
+    let archiveSize: UInt64
+    let payloadEnd: UInt64
+    let checksum: UInt32
+
+    static func open(_ file: FileHandle) throws -> WindowArchive? {
+        try file.seek(toOffset: 0)
+        guard let header = try file.read(upToCount: 30), header.count == 30 else { throw PluginError.invalid }
+        func number(_ data: Data, _ start: Int, _ count: Int) -> Int {
+            data[start..<start+count].reversed().reduce(0) { ($0 << 8) | Int($1) }
+        }
+        // The existing one-page and switch profiles use a deflated plugin.json.
+        guard number(header, 8, 2) == 0 else { return nil }
+        let name = Data("window.bin".utf8)
+        let size = number(header, 18, 4)
+        guard number(header, 0, 4) == 0x04034b50, number(header, 6, 2) == 0,
+              (5...514 * 1024 * 1024).contains(size), number(header, 22, 4) == size,
+              number(header, 26, 2) == name.count, number(header, 28, 2) == 0,
+              try file.read(upToCount: name.count) == name else { throw PluginError.invalid }
+        let start = 30 + name.count
+        let central = start + size
+        let centralSize = 46 + name.count
+        let end = try file.seekToEnd()
+        guard end == UInt64(central + centralSize + 22) else { throw PluginError.invalid }
+        try file.seek(toOffset: UInt64(central))
+        guard let dir = try file.read(upToCount: centralSize), dir.count == centralSize,
+              number(dir, 0, 4) == 0x02014b50, dir[8..<28] == header[6..<26],
+              number(dir, 28, 2) == name.count, number(dir, 30, 4) == 0,
+              number(dir, 34, 2) == 0, number(dir, 42, 4) == 0, dir.suffix(name.count) == name,
+              let tail = try file.read(upToCount: 22), tail.count == 22, number(tail, 0, 4) == 0x06054b50,
+              number(tail, 4, 4) == 0, number(tail, 8, 2) == 1, number(tail, 10, 2) == 1,
+              number(tail, 12, 4) == centralSize, number(tail, 16, 4) == central,
+              number(tail, 20, 2) == 0 else { throw PluginError.invalid }
+        try file.seek(toOffset: UInt64(start))
+        return WindowArchive(size: size, archiveSize: end, payloadEnd: UInt64(central), checksum: UInt32(number(header, 14, 4)))
     }
 }
 
@@ -55,8 +96,23 @@ extension PluginPackage {
         guard let source = payloadURL, let inventory = manifest.files else { throw PluginError.invalid }
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
-        guard try input.read(upToCount: Self.windowMagic.count) == Self.windowMagic,
-              try Self.readReceipt(input) == bytes else { throw PluginError.invalid }
+        let archive: WindowArchive?
+        if manifest.authorWindow {
+            guard let container = try WindowArchive.open(input) else { throw PluginError.invalid }
+            archive = container
+        } else {
+            guard try input.read(upToCount: Self.windowMagic.count) == Self.windowMagic else { throw PluginError.invalid }
+            archive = nil
+        }
+        guard try Self.readReceipt(input) == bytes else { throw PluginError.invalid }
+        var crc: UInt = 0
+        func include(_ data: Data) {
+            guard archive != nil else { return }
+            crc = data.withUnsafeBytes { crc32(crc, $0.bindMemory(to: UInt8.self).baseAddress, UInt32(data.count)) }
+        }
+        var length = UInt32(bytes.count).bigEndian
+        include(withUnsafeBytes(of: &length) { Data($0) })
+        include(bytes)
         let contents = app.appendingPathComponent("Contents")
         for file in inventory {
             let target = contents.appendingPathComponent(file.path)
@@ -69,6 +125,7 @@ extension PluginPackage {
             var digest = SHA256()
             while remaining > 0 {
                 guard let chunk = try input.read(upToCount: min(1 << 20, remaining)), !chunk.isEmpty else { throw PluginError.invalid }
+                include(chunk)
                 digest.update(data: chunk)
                 try out.write(contentsOf: chunk)
                 remaining -= chunk.count
@@ -76,8 +133,20 @@ extension PluginPackage {
             guard Data(digest.finalize()).hexString == file.sha256 else { throw PluginError.invalid }
             if file.path == "MacOS/PluginApp" { try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target.path) }
         }
-        guard (try input.read(upToCount: 1) ?? Data()).isEmpty else { throw PluginError.invalid }
+        if let archive {
+            guard crc == UInt(archive.checksum), try input.offset() == archive.payloadEnd else { throw PluginError.invalid }
+        } else if !(try input.read(upToCount: 1) ?? Data()).isEmpty { throw PluginError.invalid }
         try verifyApplication(app)
+        if manifest.authorWindow {
+            // Preserve Gatekeeper provenance when installing a downloaded author package.
+            let attribute = "com.apple.quarantine"
+            let n = getxattr(source.path, attribute, nil, 0, 0, 0)
+            if n > 0 {
+                var value = [UInt8](repeating: 0, count: n)
+                guard getxattr(source.path, attribute, &value, n, 0, 0) == n,
+                      setxattr(app.path, attribute, value, n, 0, 0) == 0 else { throw PluginError.storage }
+            } else if n < 0 && errno != ENOATTR && errno != ENOTSUP { throw PluginError.storage }
+        }
     }
 
     func verifyApplication(_ app: URL) throws {

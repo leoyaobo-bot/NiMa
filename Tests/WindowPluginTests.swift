@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import CryptoKit
 import CoreGraphics
 
 @main
@@ -19,14 +20,39 @@ struct WindowPluginTests {
         catch PluginError.invalid {}
         try FileManager.default.removeItem(at: truncated)
         precondition(store.items.isEmpty)
-        let uiManager = PluginManager(directory: directory, sampleURL: nil, windowURL: nil)
+        let uiManager = PluginManager(directory: directory)
         try await uiManager.installFromPanel(package)
         let installed = PluginStore(directory: directory, officialKey: PluginManager.samplePublisher)
         guard let item = installed.items.first(where: { $0.id == package.id }), item.enabled else { fatalError("Missing window plugin") }
         let app = try installed.verifiedApplication(for: item.package)
-        precondition(item.package.bytes.count < 64 * 1024)
+        precondition(item.package.bytes.count <= PluginPackage.sizeLimit)
+        if package.manifest.authorWindow {
+            precondition(package.publisher != PluginManager.samplePublisher)
+            precondition(item.requestedAccess == [.native] && !item.filesAllowed)
+            do { try installed.validateInstall(package); fatalError("Reinstalled the same build") }
+            catch PluginError.version {}
+            var newer = package.manifest
+            newer.build += 1
+            let other = try PluginPackage.decode(PluginPackage.sign(newer, with: Curve25519.Signing.PrivateKey()))
+            do { try installed.validateInstall(other); fatalError("Changed the owner during an update") }
+            catch PluginError.publisher {}
+            let damaged = directory.appendingPathComponent("damaged.phk")
+            try FileManager.default.copyItem(at: source, to: damaged)
+            let output = try FileHandle(forUpdating: damaged)
+            guard let archive = try WindowArchive.open(output) else { fatalError("Missing window member") }
+            try output.seek(toOffset: archive.payloadEnd - 1)
+            let byte = try output.read(upToCount: 1)!.first!
+            try output.seek(toOffset: archive.payloadEnd - 1)
+            try output.write(contentsOf: Data([byte ^ 1]))
+            try output.close()
+            let fresh = PluginStore(directory: directory.appendingPathComponent("negative"), officialKey: PluginManager.samplePublisher)
+            do { try fresh.install(PluginPackage.read(damaged)); fatalError("Installed a modified payload") }
+            catch PluginError.invalid {}
+            precondition(fresh.items.isEmpty)
+            try FileManager.default.removeItem(at: damaged)
+        }
         if CommandLine.arguments.contains("--check-window") {
-            let manager = PluginManager(directory: directory, sampleURL: nil, windowURL: nil)
+            let manager = PluginManager(directory: directory)
             do {
                 try await manager.openApplication(package.id)
                 fatalError("Opened before permission was granted")

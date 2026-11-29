@@ -92,7 +92,7 @@ struct PluginAuthorView: View {
                     let data = try PluginPackage.sign(manifest, with: authorKey())
                     _ = try PluginPackage.decode(data)
                     try data.write(to: url, options: .atomic)
-                    message = L10n.text("已导出，可从插件管理中安装。")
+                    message = L10n.text("已导出，可从应用管理中安装。")
                 } }.buttonStyle(.borderedProminent)
             }
             if let message { Text(message).font(.callout).textSelection(.enabled) }

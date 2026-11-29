@@ -13,7 +13,9 @@ struct NiuMaApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            StatusMenu(plugins: delegate.plugins)
+            StatusMenu(plugins: delegate.plugins, update: delegate.update, startUpdate: delegate.installUpdate)
+                .disabled(delegate.update.busy)
+                .onAppear { delegate.refreshUpdateIfNeeded() }
         } label: {
             if let menuIcon {
                 Image(nsImage: menuIcon)
@@ -33,10 +35,10 @@ struct NiuMaApp: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
 
-        Window(L10n.text("插件管理"), id: "plugin-manager") {
-            PluginManagementView(manager: delegate.plugins)
+        Window(L10n.text("设置"), id: "settings") {
+            HappyHorseSettings(manager: delegate.plugins, update: delegate.update, presentUpdate: delegate.showUpdate)
         }
-        .defaultSize(width: 560, height: 350)
+        .defaultSize(width: 820, height: 460)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
 
@@ -49,6 +51,8 @@ private struct StatusMenu: View {
     private typealias LocalState = SwiftUI.State
     @LocalState private var panelAnchor = NSView()
     let plugins: PluginManager
+    let update: ClientUpdater
+    let startUpdate: () -> Void
     private let menuWidth: CGFloat = 248
     private let panelColor = Color(nsColor: .windowBackgroundColor)
     var body: some View {
@@ -63,41 +67,61 @@ private struct StatusMenu: View {
 
     private var tools: some View {
         Group {
-            ForEach(plugins.store.items.filter { $0.enabled && $0.package.manifest.isWindow }) { item in
+            ForEach(plugins.store.items.filter { $0.enabled && $0.package.manifest.opensWindow }) { item in
                 Button {
                     panelAnchor.window?.close()
                     Task { @MainActor in
                         do {
-                            if !item.filesAllowed {
-                                let alert = NSAlert()
-                                alert.messageText = L10n.text("允许“%@”处理所选文件？", item.package.manifest.displayName)
-                                alert.informativeText = L10n.text("在本机读取所选文件并导出结果。")
-                                alert.addButton(withTitle: L10n.text("允许"))
-                                alert.addButton(withTitle: L10n.text("取消"))
-                                NSApp.activate()
-                                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                            if item.package.manifest.isWindow && !item.filesAllowed {
+                                let native = item.package.manifest.authorWindow
+                                guard await PluginPermissionPrompt.request(
+                                    title: L10n.text(native ? "允许运行“%@”？" : "允许“%@”处理所选文件？", item.package.manifest.displayName),
+                                    detail: L10n.text(native ? "原生应用以当前用户权限运行，可以访问文件和网络。请确认信任此作者。" : "在本机读取所选文件并导出结果。")
+                                ), plugins.store.items.contains(where: { $0.enabled && $0.package.bytes == item.package.bytes }) else { return }
                                 try plugins.setFileAccess(item.id, true)
                             }
                             try await plugins.openApplication(item.id)
                         } catch { NSAlert(error: error).runModal() }
                     }
                 } label: {
-                    menuLabel(item.package.manifest.displayName, icon: "doc.text")
+                    HStack(spacing: 8) {
+                        PluginIcon(package: item.package, size: 16) { menuIcon("doc.text") }
+                        Text(verbatim: item.package.manifest.displayName)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(MenuRowButtonStyle())
             }
-            ForEach(plugins.store.items.filter { $0.enabled && !$0.package.manifest.isWindow }) { item in
+            ForEach(plugins.store.items.filter { $0.enabled && !$0.package.manifest.opensWindow }) { item in
                 keepAwakeRow(item)
             }
 
-            Divider().padding(.horizontal, 10).padding(.vertical, 2)
-
-            Button {
-                openTool("plugin-manager")
-            } label: {
-                menuLabel("插件管理", icon: "puzzlepiece.extension")
+            if plugins.store.items.contains(where: { $0.enabled }) {
+                Divider().padding(.horizontal, 10).padding(.vertical, 2)
             }
-            .buttonStyle(MenuRowButtonStyle())
+
+            HStack(spacing: 2) {
+                Button { openTool("settings") } label: {
+                    menuLabel("设置", icon: "gearshape")
+                }
+                .buttonStyle(MenuRowButtonStyle())
+
+                if update.status != .current {
+                    Button {
+                        panelAnchor.window?.close()
+                        startUpdate()
+                    } label: {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 30, height: 30)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(update.phase == .checking)
+                    .help(L10n.text("更新快乐马"))
+                    .accessibilityLabel(L10n.text("更新快乐马"))
+                }
+            }
 
             Button {
                 NSApp.terminate(nil)
@@ -117,7 +141,9 @@ private struct StatusMenu: View {
     private func keepAwakeRow(_ item: InstalledPlugin) -> some View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
-                menuIcon("moon.zzz")
+                PluginIcon(package: item.package, size: 16) {
+                    menuIcon(item.requestedAccess.contains(.power) ? "moon.zzz" : "switch.2")
+                }
                 Text(item.package.manifest.displayName)
                 Circle()
                     .fill(plugins.active(item.id) ? Color(nsColor: .systemGreen) : Color(nsColor: .systemGray))
@@ -154,21 +180,23 @@ private struct StatusMenu: View {
     }
 
     private func setKeepAwake(_ id: String, _ enabled: Bool) {
-        do {
-            if enabled, let item = plugins.store.items.first(where: { $0.id == id }), !item.powerAllowed {
-                let alert = NSAlert()
-                alert.messageText = L10n.text("允许“%@”控制空闲休眠？", item.package.manifest.displayName)
-                alert.informativeText = L10n.text("开启菜单开关时，防止 Mac 因空闲而休眠或熄屏。")
-                alert.addButton(withTitle: L10n.text("允许"))
-                alert.addButton(withTitle: L10n.text("取消"))
+        let item = plugins.store.items.first { $0.id == id }
+        let needsPermission = enabled && item?.requestedAccess.contains(.power) == true && item?.powerAllowed == false
+        if needsPermission { panelAnchor.window?.close() }
+        Task { @MainActor in
+            do {
+                if needsPermission, let item {
+                    guard await PluginPermissionPrompt.request(
+                        title: L10n.text("允许“%@”控制空闲休眠？", item.package.manifest.displayName),
+                        detail: L10n.text("开启菜单开关时，防止 Mac 因空闲而休眠或熄屏。")
+                    ), plugins.store.items.contains(where: { $0.enabled && $0.package.bytes == item.package.bytes }) else { return }
+                    try plugins.setPowerAllowed(id, true)
+                }
+                try plugins.toggle(id, on: enabled)
+            } catch {
                 NSApp.activate()
-                guard alert.runModal() == .alertFirstButtonReturn else { return }
-                try plugins.setPowerAllowed(id, true)
+                NSAlert(error: error).runModal()
             }
-            try plugins.toggle(id, on: enabled)
-        } catch {
-            NSApp.activate()
-            NSAlert(error: error).runModal()
         }
     }
 }
@@ -201,6 +229,49 @@ private struct MenuRowButtonStyle: ButtonStyle {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let plugins = PluginManager()
+    let update = ClientUpdater()
+    private var updateWindow: NSWindow?
+    private var lastCheck: Date?
+    private var promptedBuild: Int?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        refreshUpdateIfNeeded()
+    }
+
+    func refreshUpdateIfNeeded() {
+        let interval: TimeInterval = update.phase == .unavailable ? 30 : 300
+        if let lastCheck, Date().timeIntervalSince(lastCheck) < interval { return }
+        guard !update.busy, update.phase != .needsRestart else { return }
+        lastCheck = Date()
+        Task {
+            await update.check()
+            if update.blocksInstallation, let build = update.release?.build, promptedBuild != build {
+                showUpdate()
+            }
+        }
+    }
+
+    func showUpdate() {
+        if update.blocksInstallation { promptedBuild = update.release?.build }
+        if updateWindow == nil {
+            let view = ClientUpdateSheet(update: update, canRestart: { self.plugins.readyForHostUpdate },
+                beforeQuit: plugins.stopAll, close: { [weak self] in self?.updateWindow?.orderOut(nil) })
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.styleMask = [.titled]
+            window.title = L10n.text("快乐马")
+            window.isReleasedWhenClosed = false
+            window.center()
+            updateWindow = window
+        }
+        NSApp.activate()
+        updateWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func installUpdate() {
+        showUpdate()
+        Task { await update.install(canRestart: { self.plugins.readyForHostUpdate }, beforeQuit: plugins.stopAll) }
+    }
+
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
