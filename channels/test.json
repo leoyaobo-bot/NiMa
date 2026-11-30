@@ -1,0 +1,18 @@
+{
+  "manifest" : {
+    "channel" : "test",
+    "release" : {
+      "build" : 25,
+      "downloadURL" : "https://github.com/leoyaobo-bot/NiuMa/releases/download/v0.1.8-test/HappyHorse-0.1.8-macos-arm64.dmg",
+      "minimumBuild" : 18,
+      "notes" : {
+        "en" : "Install and run independent third-party apps, including offline web tools, menu switches and native window apps. Improved the app market, app icons and permission prompts. Streamlined Quick Start and updated Chinese and English user and developer guides.",
+        "zh-Hans" : "支持独立安装和运行第三方应用，包括离线网页工具、菜单开关和原生窗口应用；完善应用市场、应用图标和权限授权交互；优化快速接入流程，更新中英文使用与开发指南。"
+      },
+      "sha256" : "d5f969e59b1547e8e39250312a1624724cb08262e90fe60bf36c82f3c8254ae9",
+      "version" : "0.1.8"
+    },
+    "schema" : 1
+  },
+  "signature" : "xorakBFre8Wge6uX4CVe+4XHlxc4pHkVk0fz/xUX4rIaSMKWaxo/t9P++xwWeSIvToX4A6b0tqT4r1FU5dmNAA=="
+}
