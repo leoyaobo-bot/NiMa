@@ -43,7 +43,7 @@ On an Apple silicon Mac running macOS 15 or later, install the Xcode Command Lin
 bash scripts/test-host-bundle.sh
 ```
 
-The app is at `build/快乐马.app`. Happy Horse checks for client updates at launch. When one is available, click the up-arrow next to Settings in the menu panel to download, verify, install, and reopen the app. Run it from a writable folder. [Client releases](https://github.com/leoyaobo-bot/HappyHorse-Releases/releases)
+The app is at `build/快乐马.app`. Happy Horse checks for client updates at launch. When one is available, click the up-arrow next to Settings in the menu panel to download, verify, install, and reopen the app. Run it from a writable folder. [Client releases](https://github.com/leoyaobo-bot/NiuMa/releases)
 
 <details>
 <summary>Platform test channel and distribution</summary>

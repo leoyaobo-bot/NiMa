@@ -29,7 +29,7 @@ final class ClientUpdater {
         guard phase != .checking, phase != .needsRestart, !busy else { return }
         phase = .checking
         do {
-            let directory = URL(string:"https://raw.githubusercontent.com/leoyaobo-bot/HappyHorse-Releases/main/channels")!
+            let directory = URL(string:"https://raw.githubusercontent.com/leoyaobo-bot/NiuMa/main/channels")!
             let file = try await PluginMarket.download(channel + ".json", from: directory, limit: 65536, session: .shared)
             defer { try? FileManager.default.removeItem(at: file) }
             let bytes = try Data(contentsOf:file)

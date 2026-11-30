@@ -19,6 +19,21 @@ import CryptoKit
         func rejected(_ data: Data) -> Bool { (try? ReleaseFeed.verify(data,channel:"test",key:pub)) == nil }
         let invalid = try [envelope(release,tamper:true), envelope(release,channel:"stable"), envelope(release.merging(["minimumBuild":17]) { _,v in v }), envelope(release.merging(["downloadURL":"https://example.com/x.dmg"]) { _,v in v })]
         for blob in invalid { precondition(rejected(blob)) }
+        let primaryURL = "https://github.com/leoyaobo-bot/NiuMa/releases/download/v0.1.8/HappyHorse-0.1.8-macos-arm64.dmg"
+        let primary = try ReleaseFeed.verify(envelope(release.merging(["downloadURL": primaryURL]) { _, v in v }), channel: "test", key: pub)
+        precondition(primary.release?.downloadURL.absoluteString == primaryURL)
+        for badURL in [
+            "https://github.com/leoyaobo-bot/NiuMa-other/releases/download/v0.1.8/app.dmg",
+            "https://github.com/other/NiuMa/releases/download/v0.1.8/app.dmg",
+            "https://github.com.evil.example/leoyaobo-bot/NiuMa/releases/download/v0.1.8/app.dmg",
+            "https://github.com/leoyaobo-bot/NiuMa/releases/download/v0.1.8/app.dmg?token=unexpected",
+            "https://github.com/leoyaobo-bot/NiuMa/releases/download/v0.1.8/app.dmg#fragment",
+            "https://github.com/leoyaobo-bot/NiuMa/releases/download/v0.1.8/../app.dmg",
+            "http://github.com/leoyaobo-bot/NiuMa/releases/download/v0.1.8/app.dmg"
+        ] {
+            let bytes = try envelope(release.merging(["downloadURL": badURL]) { _, v in v })
+            precondition(rejected(bytes))
+        }
         let stable = try ReleaseFeed.verify(envelope(NSNull(),channel:"stable"),channel:"stable",key:pub)
         precondition(stable.release == nil)
         print("PASS signed feeds, tampering, channel isolation, download origin and version thresholds")

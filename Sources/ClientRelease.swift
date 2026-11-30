@@ -19,7 +19,9 @@ struct ClientRelease: Codable {
         version.range(of: #"^[0-9]+(\.[0-9]+){1,3}$"#, options: .regularExpression) != nil &&
         ["zh-Hans","en"].allSatisfy { notes[$0]?.isEmpty == false } &&
         sha256.utf8.count == 64 && sha256.allSatisfy { "0123456789abcdef".contains($0) } &&
-        downloadURL.absoluteString.hasPrefix("https://github.com/leoyaobo-bot/HappyHorse-Releases/releases/download/") &&
+        ["NiuMa", "HappyHorse-Releases"].contains(where: {
+            downloadURL.absoluteString.hasPrefix("https://github.com/leoyaobo-bot/\($0)/releases/download/")
+        }) &&
         downloadURL.standardized == downloadURL && downloadURL.query == nil && downloadURL.fragment == nil &&
         downloadURL.pathComponents.count == 7 && downloadURL.pathExtension == "dmg"
     }
