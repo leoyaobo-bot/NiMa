@@ -3,7 +3,7 @@
     "channel" : "test",
     "release" : {
       "build" : 25,
-      "downloadURL" : "https://github.com/leoyaobo-bot/NiuMa/releases/download/v0.1.8-test/HappyHorse-0.1.8-macos-arm64.dmg",
+      "downloadURL" : "https://github.com/leoyaobo-bot/NiMa/releases/download/v0.1.8-test/HappyHorse-0.1.8-macos-arm64.dmg",
       "minimumBuild" : 18,
       "notes" : {
         "en" : "Install and run independent third-party apps, including offline web tools, menu switches and native window apps. Improved the app market, app icons and permission prompts. Streamlined Quick Start and updated Chinese and English user and developer guides.",
@@ -14,5 +14,5 @@
     },
     "schema" : 1
   },
-  "signature" : "xorakBFre8Wge6uX4CVe+4XHlxc4pHkVk0fz/xUX4rIaSMKWaxo/t9P++xwWeSIvToX4A6b0tqT4r1FU5dmNAA=="
+  "signature" : "cVOKradiaI9gGyk900dKr2Wk1Ml2LPezxyXpA5gU/NY/j4yR7Dbm8CTSXbAz4jXjBIiP1GQ96C1p8BKO/94HCg=="
 }

@@ -13,7 +13,7 @@
 
 1. 在 NiMa 创建 Release：正式标签 `v版本` 并设为 Latest；测试标签 `v版本-test` 并标为预发布。标签应指向与该安装包相符的源码提交；不替换已发布的同版本安装包。
 2. 上传 DMG，匿名回下载并核对 SHA-256。
-3. 为目标渠道生成 manifest：`schema=1`，`channel=stable` 或 `test`，release 包含 `version`、`build`、`minimumBuild`、`notes`（zh-Hans/en）、`downloadURL` 和 `sha256`。下载地址指向 NiMa 对应 Release 附件。
+3. 为目标渠道生成 manifest：`schema=1`，`channel=stable` 或 `test`，release 包含 `version`、`build`、`minimumBuild`、`notes`（zh-Hans/en）、`downloadURL` 和 `sha256`。主仓库两个渠道的下载地址均直接使用对应附件的 `https://github.com/leoyaobo-bot/NiMa/releases/download/…` 地址。改名前仅识别旧地址的开发副本需手动安装 0.1.9。
 4. 使用 `scripts/sign-client-feed.swift` 和 `Sources/ClientRelease.swift` 编译签名工具。通过现有登录钥匙串的 Happy Horse Client Update Feed / ed25519-v1 密钥签名，不导出或更换私钥。签名命令是 `sign-feed sign 渠道 manifest.json 输出.json`。
 5. 只更新 NiMa 的对应 `channels/stable.json` 或 `channels/test.json`。先上传附件，再改清单；以当前文件 SHA 做并发检查。建议更新应使目标用户构建号不低于 `minimumBuild`；不要因发布新版而自动抬高这个门槛。
 6. 匿名读取实际 main 分支清单，用宿主公钥验签，验证版本门槛及下载摘要。GitHub Raw 存在约五分钟缓存，固定提交地址的新清单正确不代表 main 地址已刷新。
