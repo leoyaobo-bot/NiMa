@@ -43,7 +43,7 @@ NiMa是一个 macOS 菜单栏里的第三方应用平台。你可以从应用市
 bash scripts/test-host-bundle.sh
 ```
 
-生成的应用在 `build/快乐马.app`。NiMa启动时检查客户端更新；有新版时，点击菜单面板「设置」旁的上箭头即可下载、校验、安装并重新打开。请从可写入的目录运行应用。[客户端发布记录](https://github.com/leoyaobo-bot/NiuMa/releases)
+生成的应用在 `build/快乐马.app`。NiMa启动时检查客户端更新；有新版时，点击菜单面板「设置」旁的上箭头即可下载、校验、安装并重新打开。请从可写入的目录运行应用。[客户端发布记录](https://github.com/leoyaobo-bot/NiMa/releases)
 
 <details>
 <summary>平台测试渠道与分发</summary>
