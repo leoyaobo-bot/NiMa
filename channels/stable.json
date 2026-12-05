@@ -3,7 +3,7 @@
     "channel" : "stable",
     "release" : {
       "build" : 26,
-      "downloadURL" : "https://github.com/leoyaobo-bot/NiMa/releases/download/v0.1.9/NiMa-0.1.9-macos-arm64.dmg",
+      "downloadURL" : "https://github.com/leoyaobo-bot/NiuMa/releases/download/v0.1.9/NiMa-0.1.9-macos-arm64.dmg",
       "minimumBuild" : 18,
       "notes" : {
         "en" : "Renamed to NiMa with a refreshed icon. Improved the menu and app market, and made third-party app startup more reliable.",
@@ -14,5 +14,5 @@
     },
     "schema" : 1
   },
-  "signature" : "hR+uMIEcA51wwMXR6ENgtKQuZ6zfcUbjAA5p2y5DbEX2YJLjd82MZvwEur6A6xUA02n97nRreqRw1VPyrgWwCg=="
+  "signature" : "HBY6mjBPmElYMSA6M+psrfbRzcj/oVrlLNpIQIu7Ltzhu2KSlVqey+LXcwi1TD4pycE4pWaJT5tCeF5rIEpfCg=="
 }
