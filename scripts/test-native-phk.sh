@@ -37,5 +37,5 @@ FIXTURE
 for name in Focus Idle Denied; do
     python3 SDK/phk.py pack "$stage/$name" "$stage/$name.phk" --key "$stage/private/test.pem"
 done
-xcrun swiftc -swift-version 5 Sources/{Localization,PluginWorker,WindowPlugin,WebPlugin,PluginStore,PluginMarket,PluginManager}.swift Tests/NativePHKTests.swift -o "$stage/verify"
+xcrun swiftc -swift-version 5 Sources/{Localization,PluginWorker,WindowPlugin,WebPlugin,PluginStore,PluginMarket,PluginManager,PluginPermissionPrompt}.swift Tests/NativePHKTests.swift -o "$stage/verify"
 "$stage/verify" "$stage"

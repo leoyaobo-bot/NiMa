@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 build="${NIUMA_BUILD_DIR:-$PWD/build}"
-app="$build/快乐马.app"
+app="$build/NiMa.app"
 codesign --verify --deep --strict "$app"
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
 output="$build/HappyHorse-$version-macos-arm64.dmg"
@@ -34,7 +34,7 @@ if [[ -n "$notary_profile" ]]; then
     xcrun stapler validate "$stage/payload/快乐马.app"
 fi
 ln -s /Applications "$stage/payload/Applications"
-hdiutil create -quiet -volname "快乐马" -srcfolder "$stage/payload" -fs HFS+ -format UDZO "$stage/NiuMa.dmg"
+hdiutil create -quiet -volname "NiMa" -srcfolder "$stage/payload" -fs HFS+ -format UDZO "$stage/NiuMa.dmg"
 if [[ -n "$notary_profile" ]]; then
     codesign --sign "$NIUMA_SIGN_IDENTITY" --timestamp "$stage/NiuMa.dmg"
     xcrun notarytool submit "$stage/NiuMa.dmg" --keychain-profile "$notary_profile" --wait

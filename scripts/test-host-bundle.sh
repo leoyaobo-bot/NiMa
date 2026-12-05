@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app="${1:-build/快乐马.app}"
+app="${1:-build/NiMa.app}"
 test -x "$app/Contents/MacOS/NiuMa"
 extra=$(find "$app/Contents" \( -iname '*.phk' -o -iname '*.hhplugin' -o -iname '*.dmg' -o -name '*.app' -o -name '*.appex' -o -name 'catalog.json' \) -print)
 if [[ -n "$extra" ]]; then

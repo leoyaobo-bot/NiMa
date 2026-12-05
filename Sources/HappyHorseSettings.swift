@@ -75,16 +75,20 @@ struct QuickStartPage: View {
     @FocusState private var editingIdea: Bool
 
     private enum Step { case install, idea, submit }
-    private let installPrompt = L10n.text("请帮我安装 NiuMaStore 技能：%@",
-                                          "https://github.com/leoyaobo-bot/NiuMaStore/tree/main/skill/niuma-app")
-    private let submissionPrompt = L10n.text("@NiuMaStore 这个版本我已经试用过了。请用我的 GitHub 账号，把这个应用投稿到 NiuMaStore，并把投稿链接发给我。")
+    private var installPrompt: String {
+        let location = RepositorySource.preferred == .domestic
+            ? "https://cnb.cool/MR.Y/NiMaStore (skill/niuma-app)"
+            : "https://github.com/leoyaobo-bot/NiMaStore/tree/main/skill/niuma-app"
+        return L10n.text("请帮我安装 NiMaStore 开发技能：%@", location)
+    }
+    private let submissionPrompt = L10n.text("@NiuMaStore 这个版本我已经试用过了。请用我的 GitHub 账号，把这个应用投稿到 NiMaStore，并把投稿链接发给我。")
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        heading(1, "安装 NiuMaStore 技能")
+                        heading(1, "安装 NiMaStore 开发技能")
                         Spacer()
                         copyButton(installPrompt, step: .install, label: "复制安装指令")
                     }

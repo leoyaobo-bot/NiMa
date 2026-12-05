@@ -66,5 +66,5 @@ PY
 done
 printf 'invalid' > "$stage/web/icon.png"
 if python3 "$packer" pack "$stage/web" "$stage/invalid.phk" --key "$stage/author.pem"; then exit 1; fi
-xcrun swiftc -swift-version 5 Sources/{Localization,PluginWorker,WindowPlugin,WebPlugin,PluginStore,PluginMarket,PluginManager}.swift Tests/PluginIconTests.swift -o "$stage/check"
+xcrun swiftc -swift-version 5 Sources/{Localization,PluginWorker,WindowPlugin,WebPlugin,PluginStore,PluginMarket,PluginManager,PluginPermissionPrompt}.swift Tests/PluginIconTests.swift -o "$stage/check"
 "$stage/check" "$stage"

@@ -183,12 +183,12 @@ private struct StatusMenu: View {
                 }
                 .buttonStyle(MenuRowButtonStyle())
                 .disabled(openingID != nil)
-                if let failure = launchFailure, failure.id == item.id {
-                    Text(verbatim: failure.message).font(.caption).foregroundStyle(.secondary)
-                        .padding(.horizontal, 10).fixedSize(horizontal: false, vertical: true)
-                }
             } else {
                 keepAwakeRow(item)
+            }
+            if let failure = launchFailure, failure.id == item.id {
+                Text(verbatim: failure.message).font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal, 10).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -202,17 +202,7 @@ private struct StatusMenu: View {
         Task { @MainActor in
             defer { openingID = nil }
             do {
-                if item.package.manifest.isWindow && !item.filesAllowed {
-                    let native = item.package.manifest.authorWindow
-                    guard await PluginPermissionPrompt.request(
-                        title: L10n.text(native ? "允许运行“%@”？" : "允许“%@”处理所选文件？", item.package.manifest.displayName),
-                        detail: L10n.text(native ? "原生应用以当前用户权限运行，可以访问文件和网络。请确认信任此作者。" : "在本机读取所选文件并导出结果。"),
-                        parent: panel
-                    ), plugins.store.items.contains(where: { $0.enabled && $0.package.bytes == item.package.bytes }) else { return }
-                    try plugins.setFileAccess(item.id, true)
-                }
-                try await plugins.openApplication(item.id)
-                plugins.recordMenuUse(item.id)
+                guard try await plugins.launchWindow(item, parent: panel, fromMenu: true) else { return }
                 if menuVisit == visit { panel?.close() }
             } catch {
                 launchFailure = (item.id, error.localizedDescription)
@@ -308,25 +298,15 @@ private struct StatusMenu: View {
     }
 
     private func setKeepAwake(_ id: String, _ enabled: Bool) {
-        let item = plugins.store.items.first { $0.id == id }
-        let needsPermission = enabled && item?.requestedAccess.contains(.power) == true && item?.powerAllowed == false
-        if needsPermission { panelAnchor.window?.close() }
+        launchFailure = nil
         Task { @MainActor in
             do {
-                if needsPermission, let item {
-                    guard await PluginPermissionPrompt.request(
-                        title: L10n.text("允许“%@”控制空闲休眠？", item.package.manifest.displayName),
-                        detail: L10n.text("开启菜单开关时，防止 Mac 因空闲而休眠或熄屏。")
-                    ), plugins.store.items.contains(where: { $0.enabled && $0.package.bytes == item.package.bytes }) else { return }
-                    try plugins.setPowerAllowed(id, true)
-                }
                 try await plugins.toggle(id, on: enabled)
                 plugins.recordMenuUse(id)
             } catch is CancellationError {
                 return
             } catch {
-                NSApp.activate()
-                NSAlert(error: error).runModal()
+                launchFailure = (id, error.localizedDescription)
             }
         }
     }

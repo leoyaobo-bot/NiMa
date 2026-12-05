@@ -27,10 +27,9 @@ struct NativePHKTests {
             fatalError("Undeclared power access succeeded")
         } catch PluginError.worker {}
         try manager.remove(denied.id)
-        do {
-            try await manager.toggle(focus.id, on: true)
-            fatalError("Power access was not granted")
-        } catch PluginError.permission {}
+        try await manager.toggle(focus.id, on: true)
+        precondition(manager.active(focus.id))
+        try await manager.toggle(focus.id, on: false)
         try await manager.toggle(idle.id, on: true)
         precondition(manager.active(idle.id))
         try await manager.toggle(idle.id, on: false)

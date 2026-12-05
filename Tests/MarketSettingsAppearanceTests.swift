@@ -4,7 +4,7 @@ import SwiftUI
 // Run this executable once per catalog state and appearance, with no external requests.
 private final class SettingsCatalog: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool {
-        request.url == PluginMarket.storeDirectory.appending(path: "catalog.json")
+        RepositorySource.allCases.contains { request.url == $0.store.appending(path: "browse.json") }
     }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {

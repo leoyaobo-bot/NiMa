@@ -29,11 +29,20 @@ final class ClientUpdater {
         guard phase != .checking, phase != .needsRestart, !busy else { return }
         phase = .checking
         do {
-            let directory = URL(string:"https://raw.githubusercontent.com/leoyaobo-bot/NiMa/main/channels")!
-            let file = try await PluginMarket.download(channel + ".json", from: directory, limit: 65536, session: .shared)
-            defer { try? FileManager.default.removeItem(at: file) }
-            let bytes = try Data(contentsOf:file)
-            let feed = try ReleaseFeed.verify(bytes, channel:channel, key:Self.publicKey)
+            let preferred = RepositorySource.preferred
+            let (source, (bytes, feed)) = try await preferred.read { source in
+                let file = try await PluginMarket.download(channel + ".json", from: source.channels, limit: 65536, session: .shared)
+                defer { try? FileManager.default.removeItem(at: file) }
+                let bytes = try Data(contentsOf: file)
+                let feed = try ReleaseFeed.verify(bytes, channel: channel, key: Self.publicKey)
+                // A delayed mirror must not roll back a newer signed update already seen.
+                if let cached = release, let next = feed.release, next.build < cached.build {
+                    throw ReleaseFeed.Invalid.manifest
+                }
+                return (bytes, feed)
+            }
+            try Task.checkCancellation()
+            if preferred == RepositorySource.preferred { source.remember() }
             release = feed.release
             UserDefaults.standard.set(bytes,forKey:cacheKey)
             phase = .ready
@@ -42,14 +51,22 @@ final class ClientUpdater {
 
     static func verifiedInstaller(_ item: ClientRelease) async throws -> URL {
         guard item.valid else { throw ReleaseFeed.Invalid.manifest }
+        let preferred = RepositorySource.preferred
+        let (source, file) = try await preferred.read { try await verifiedInstaller(item, from: $0) }
+        if preferred == RepositorySource.preferred { source.remember() }
+        return file
+    }
+
+    private static func verifiedInstaller(_ item: ClientRelease, from source: RepositorySource) async throws -> URL {
         let name = item.downloadURL.lastPathComponent
-        let file = try await PluginMarket.download(name, from:item.downloadURL.deletingLastPathComponent(), limit:128 * 1024 * 1024, session: .shared)
+        let file = try await PluginMarket.download(name, from: source.releaseDirectory(for: item.downloadURL), limit:128 * 1024 * 1024, session: .shared)
         do {
             try await Task.detached(priority: .utility) {
                 let bytes = try Data(contentsOf: file, options: .mappedIfSafe)
                 let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
                 guard digest == item.sha256 else { throw ReleaseFeed.Invalid.manifest }
             }.value
+            try Task.checkCancellation()
             return file
         } catch {
             try? FileManager.default.removeItem(at: file)

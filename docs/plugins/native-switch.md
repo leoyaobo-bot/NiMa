@@ -12,7 +12,7 @@ python3 "$SDK" init MyTool --native-switch
 
 在 MyTool/main.swift 写启动、正常运行与清理逻辑。可以在同一目录拆分多个 Swift 文件。在 manifest.json 填自己的中英文名称、简介、署名；保留生成的 ID。菜单开关只负责发送启动和停止，工具的实际行为由作者实现。作为约定，启动就绪后在标准输出写一个 ASCII 字节 R，关闭开关时标准输入到达 EOF，进程应结束；作者也可让程序自行结束。菜单会跟随进程退出恢复关闭状态。
 
-默认 permissions 为空。需要控制空闲休眠时声明 ["power.assertions"]，用户在首次开启前单独授权。例如 [25 分钟专注示例](examples/focus-switch/main.swift) 只阻止系统空闲休眠，允许屏幕熄灭。未知权限在打包和导入时拒绝。此入口只运行受限的后台开关程序，当前没有原生窗口、任意文件或联网能力。
+默认 permissions 为空。需要控制空闲休眠时声明 ["power.assertions"]，用户首次打开菜单开关即授权，手动撤销后需在「查看授权」中重新开启。例如 [25 分钟专注示例](examples/focus-switch/main.swift) 只阻止系统空闲休眠，允许屏幕熄灭。未知权限在打包和导入时拒绝。此入口只运行受限的后台开关程序，当前没有原生窗口、任意文件或联网能力。
 
 ```sh
 python3 "$SDK" pack MyTool MyTool-1.phk

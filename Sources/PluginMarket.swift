@@ -1,6 +1,49 @@
 import Foundation
 import CryptoKit
 
+enum RepositorySource: String, CaseIterable {
+    case github, domestic
+
+    static let preferenceKey = "verifiedRepositorySource"
+    static var preferred: Self {
+        Self(rawValue: UserDefaults.standard.string(forKey: preferenceKey) ?? "") ?? .github
+    }
+
+    func remember() { UserDefaults.standard.set(rawValue, forKey: Self.preferenceKey) }
+
+    var title: String { L10n.text(self == .domestic ? "国内镜像" : "其他镜像") }
+
+    private func raw(_ repository: String, _ directory: String) -> URL {
+        let root = self == .domestic
+            ? "https://cnb.cool/MR.Y/\(repository)/-/git/raw/main/"
+            : "https://raw.githubusercontent.com/leoyaobo-bot/\(repository)/main/"
+        return URL(string: root + directory + "/")!
+    }
+
+    var store: URL { raw("NiMaStore", "apps") }
+    var channels: URL { raw("NiMa", "channels") }
+
+    // The caller verifies the signed GitHub URL before mapping the same release tag.
+    func releaseDirectory(for url: URL) -> URL {
+        let directory = url.deletingLastPathComponent()
+        if self == .github { return directory }
+        return URL(string: "https://cnb.cool/MR.Y/NiMa/-/releases/download/")!
+            .appendingPathComponent(directory.lastPathComponent)
+    }
+
+    // Retry the read, including verification, but never repeat an installation.
+    func read<T>(_ operation: (Self) async throws -> T) async throws -> (Self, T) {
+        try Task.checkCancellation()
+        do { return (self, try await operation(self)) }
+        catch {
+            try Task.checkCancellation()
+            if error is CancellationError { throw error }
+            let alternate: Self = self == .domestic ? .github : .domestic
+            return (alternate, try await operation(alternate))
+        }
+    }
+}
+
 enum MarketAction {
     case install, update, installed, incompatible
 }
@@ -50,8 +93,8 @@ struct MarketEntry: Codable, Identifiable {
 
     var platform: String? = nil
 
-    var iconURL: URL {
-        PluginMarket.storeDirectory.appending(path: id).appending(path: "icon.png").appending(queryItems: [URLQueryItem(name: "build", value: String(build))])
+    func iconURL(source: RepositorySource) -> URL {
+        source.store.appending(path: id).appending(path: "icon.png").appending(queryItems: [URLQueryItem(name: "build", value: String(build))])
     }
 
     var displayVersion: String {
@@ -88,7 +131,7 @@ struct MarketEntry: Codable, Identifiable {
     func verifiedPackage(at file: URL, publisher: Data) throws -> PluginPackage {
         let values = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard values.isRegularFile == true, let bytes = values.fileSize, Int64(bytes) == size else { throw MarketError.package }
-        let package = try PluginPackage.read(file)
+        var package = try PluginPackage.read(file)
         guard package.id == id, package.manifest.build == build, package.publisher == (authorKey ?? publisher),
               (authorKey == nil || (package.manifest.isPHK && package.manifest.action == (action ?? "web.offline") && package.manifest.authorName == authorName &&
                 package.manifest.name == name && package.manifest.summary == summary)),
@@ -104,6 +147,7 @@ struct MarketEntry: Codable, Identifiable {
             digest.update(data: data)
         }
         guard read == size, Self.hex(digest.finalize()) == sha256 else { throw MarketError.package }
+        package.marketVersion = displayVersion
         return package
     }
 
@@ -130,9 +174,42 @@ enum MarketError: LocalizedError {
 
 struct PluginMarket: Codable {
     let schema: Int
-    let entries: [MarketEntry]
+    var entries: [MarketEntry]
+    // The signed first page pins subsequent pages by their exact envelope hash.
+    var pages: [String]? = nil
+    var searchCatalogHash: String? = nil
+    static let pageSize = 20
+    static let catalogLimit = 8 * 1024 * 1024
+    static let storeDirectory = RepositorySource.github.store
 
-    static let storeDirectory = URL(string: "https://raw.githubusercontent.com/leoyaobo-bot/NiuMaStore/main/apps/")!
+    func matching(_ query: String, selected: String?, limit: Int) -> [MarketEntry] {
+        Array(entries.lazy.filter { entry in
+            if let selected { return entry.id == selected }
+            return query.isEmpty || entry.matches(query)
+        }.prefix(limit))
+    }
+
+    static func fetchPage(_ digest: String, from source: RepositorySource, key: Data,
+                          session: URLSession = .shared) async throws -> [MarketEntry] {
+        let file = try await download("page-" + digest + ".json", from: source.store,
+                                      limit: 256 * 1024, session: session)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let bytes = try Data(contentsOf: file)
+        guard SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == digest else {
+            throw MarketError.catalog
+        }
+        let page = try decode(bytes, key: key)
+        guard page.pages == nil, page.entries.count <= pageSize else { throw MarketError.catalog }
+        return page.entries
+    }
+
+    mutating func appendPage(_ next: [MarketEntry], digest: String) throws {
+        guard pages?.first == digest, Set(entries.map(\.id)).isDisjoint(with: next.map(\.id)) else {
+            throw MarketError.catalog
+        }
+        entries.append(contentsOf: next)
+        pages?.removeFirst()
+    }
     static let directoryKey = Data(base64Encoded: "OIoQvKKuZaozFbYqsGiFLfW23GjI2G6dta6oV3NXyNY=")!
 
     static var hostBuild: Int {
@@ -147,18 +224,39 @@ struct PluginMarket: Codable {
         return url.lastPathComponent == "catalog.json" ? url.deletingLastPathComponent() : url
     }
 
-    static func fetch(directory: URL, key: Data, session: URLSession = .shared) async throws -> Self {
+    private struct NoPagedIndex: Error {}
+
+    // Repositories without a paged snapshot continue to serve the signed full catalog.
+    static func browse(source: RepositorySource, key: Data, session: URLSession = .shared) async throws -> Self {
+        do {
+            let file = try await download("browse.json", from: source.store, limit: 256 * 1024, session: session)
+            defer { try? FileManager.default.removeItem(at: file) }
+            return try decode(Data(contentsOf: file), key: key)
+        } catch is NoPagedIndex {
+            return try await fetch(directory: source.store, key: key, session: session)
+        }
+    }
+
+    static func fetch(directory: URL, key: Data, session: URLSession = .shared, expectedHash: String? = nil) async throws -> Self {
         if directory.isFileURL { return try load(directory: directory, key: key) }
-        let file = try await download("catalog.json", from: directory, limit: 256 * 1024, session: session)
+        let file = try await download("catalog.json", from: directory, limit: Int64(catalogLimit), session: session)
         defer { try? FileManager.default.removeItem(at: file) }
-        return try decode(Data(contentsOf: file), key: key)
+        let bytes = try Data(contentsOf: file)
+        if let expectedHash {
+            let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+            guard hash == expectedHash else { throw MarketError.catalog }
+        }
+        return try decode(bytes, key: key)
     }
 
     static func download(_ filename: String, from directory: URL, limit: Int64, session: URLSession) async throws -> URL {
         let base = try onlineDirectory(directory.absoluteString)
-        let request = URLRequest(url: base.appendingPathComponent(filename), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)
+        let request = URLRequest(url: base.appendingPathComponent(filename), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: filename.hasSuffix(".json") ? 5 : 15)
         let (file, response) = try await session.download(for: request, delegate: MarketDownloadLimit(limit: limit))
         do {
+            if filename == "browse.json", (response as? HTTPURLResponse)?.statusCode == 404 {
+                throw NoPagedIndex()
+            }
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
                   http.url?.scheme?.lowercased() == "https" else { throw MarketError.response }
             let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize
@@ -175,23 +273,28 @@ struct PluginMarket: Codable {
         guard FileManager.default.fileExists(atPath: file.path) else { throw MarketError.missing }
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
-        let data = try handle.read(upToCount: 256 * 1024 + 1) ?? Data()
+        let data = try handle.read(upToCount: catalogLimit + 1) ?? Data()
         return try decode(data, key: key)
     }
 
     static func decode(_ data: Data, key: Data, client: MarketClient = .current) throws -> Self {
         struct Signed: Decodable { let catalog: Data; let signature: Data }
-        guard data.count <= 256 * 1024,
-              let signed = try? JSONDecoder().decode(Signed.self, from: data),
-              let market = try? JSONDecoder().decode(Self.self, from: signed.catalog),
-              market.schema == 1, market.entries.count <= 128 else { throw MarketError.catalog }
+        guard data.count <= catalogLimit,
+              let signed = try? JSONDecoder().decode(Signed.self, from: data) else { throw MarketError.catalog }
         func verifies(_ trustedKey: Data) -> Bool {
             guard let signer = try? Curve25519.Signing.PublicKey(rawRepresentation: trustedKey) else { return false }
             return signer.isValidSignature(signed.signature, for: signed.catalog)
         }
-        if !verifies(key) {
-            guard key == PluginManager.samplePublisher, verifies(directoryKey),
-                  market.entries.allSatisfy({ $0.authorKey != nil }) else { throw MarketError.catalog }
+        let direct = verifies(key)
+        guard direct || (key == PluginManager.samplePublisher && verifies(directoryKey)),
+              let market = try? JSONDecoder().decode(Self.self, from: signed.catalog),
+              market.schema == 1, market.entries.count <= 5000,
+              direct || market.entries.allSatisfy({ $0.authorKey != nil }) else { throw MarketError.catalog }
+        if let pages = market.pages {
+            guard market.entries.count <= pageSize, pages.count <= 249, Set(pages).count == pages.count,
+                  pages.allSatisfy({ $0.utf8.count == 64 && $0.allSatisfy("0123456789abcdef".contains) }) else {
+                throw MarketError.catalog
+            }
         }
         var seen = Set<String>()
         let chars = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
@@ -206,7 +309,7 @@ struct PluginMarket: Codable {
                   [entry.name, entry.summary].allSatisfy({ Set($0.keys) == ["en","zh-Hans"] && $0.values.allSatisfy { !$0.isEmpty && $0.count <= 240 } })
             else { throw MarketError.catalog }
         }
-        return Self(schema: market.schema, entries: visible)
+        return Self(schema: market.schema, entries: visible, pages: market.pages, searchCatalogHash: market.searchCatalogHash)
     }
 }
 

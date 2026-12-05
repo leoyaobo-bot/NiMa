@@ -12,7 +12,7 @@
 "本机可安装" = "Available Offline";
 "安装" = "Install";
 "取消" = "Cancel";
-"开启菜单开关时，防止 Mac 因空闲而休眠或熄屏。" = "Turning on the menu switch prevents idle sleep and display sleep.";
+"开关打开时，Mac 会保持唤醒和亮屏。关闭后恢复原有休眠设置。" = "While the switch is on, your Mac and its display stay awake. Turning it off restores your usual sleep settings.";
 "插件操作失败" = "Plugin operation failed";
 "快乐马示例" = "NiMa example";
 "个人分享，未经市场审核" = "Personal distribution · not reviewed by the market";
@@ -32,10 +32,10 @@
 "部分插件记录无效，已暂停加载。" = "Some plugin records could not be verified and were skipped.";
 "插件启动超时，请稍后重试。" = "The plugin took too long to start. Please try again.";
 "插件未能在受限环境中启动。" = "The plugin could not start in its restricted environment.";
-"请先允许此插件控制空闲休眠。" = "Allow this plugin to control idle sleep before starting it.";
+"请在「设置 → 应用管理 → 已安装 → 查看授权」中开启「控制空闲休眠」。" = "In Settings → App Management → Installed → View Permissions, enable Control idle sleep.";
 "此原生插件尚未获得受信任发布者签名。" = "The native code has not been signed or approved by a trusted publisher.";
 "撤销授权" = "Revoke Access";
-"允许“%@”控制空闲休眠？" = "Allow “%@” to control idle sleep?";
+"允许“%@”让 Mac 保持唤醒吗？" = "Allow “%@” to keep your Mac awake?";
 "允许" = "Allow";
 "允许“%@”处理所选文件？" = "Allow “%@” to process your selected files?";
 "在本机读取所选文件并导出结果。" = "Read the files you select and export results on this Mac.";
@@ -147,9 +147,9 @@
 "更新快乐马" = "Update NiMa";
 "独立作者签名" = "Independently signed";
 "已复制" = "Copied";
-"安装 NiuMaStore 技能" = "Install the NiuMaStore skill";
+"安装 NiMaStore 开发技能" = "Install the NiMaStore developer skill";
 "复制安装指令" = "Copy install instructions";
-"请帮我安装 NiuMaStore 技能：%@" = "Please install the NiuMaStore skill from %@";
+"请帮我安装 NiMaStore 开发技能：%@" = "Please install the NiMaStore developer skill from %@";
 "@NiuMaStore 帮我做一个「防止休眠」开关。我开会投屏时，希望电脑即使没人操作也能保持亮屏。在快乐马菜单里打开开关就保持唤醒，关掉就恢复原来的休眠设置。先让我看看这个开关的原型。" = "@NiuMaStore Help me make a Keep Awake switch. When I present in meetings, I want my computer and its display to stay awake even when idle. Put a switch in the NiMa menu. Turning it off should restore my usual sleep settings. Show me a prototype first.";
 "把这条指令发给常用的 AI 编程助手。已经安装过，可以直接做第二步。" = "Send this to your AI coding assistant. Already installed the skill? Skip to step 2.";
 "写下你的工具需求" = "Describe your tool";
@@ -162,11 +162,11 @@
 "试用满意后，可以请 AI 用你的 GitHub 账号投稿。审核上架后，需要这个工具的人就能在快乐马里找到并安装它。" = "Once you’re happy with your tool, ask your AI assistant to submit it using your GitHub account. Once approved and published, anyone who needs it can find and install it in NiMa.";
 "投稿指令" = "Submission prompt";
 "复制投稿指令" = "Copy submission prompt";
-"@NiuMaStore 这个版本我已经试用过了。请用我的 GitHub 账号，把这个应用投稿到 NiuMaStore，并把投稿链接发给我。" = "@NiuMaStore I’ve tried this version. Please submit this app to NiuMaStore using my GitHub account and send me the link to the submission.";
+"@NiuMaStore 这个版本我已经试用过了。请用我的 GitHub 账号，把这个应用投稿到 NiMaStore，并把投稿链接发给我。" = "@NiuMaStore I’ve tried this version. Please submit this app to NiuMaStore using my GitHub account and send me the link to the submission.";
 "给 AI 的需求" = "Your prompt for the AI assistant";
 "复制给 AI" = "Copy for AI";
 
-"此应用包含作者的原生程序，开启时会申请控制空闲休眠。" = "This app contains the author’s native program and requests control of idle sleep when turned on.";
+"打开菜单开关后，此应用可以让 Mac 保持唤醒。" = "Turning on the menu switch allows this app to keep your Mac awake.";
 "此应用包含作者的原生程序，在受限进程中运行。" = "This app contains the author’s native program and runs in a restricted process.";
 "作者：%@" = "Author: %@";
 "运行原生应用" = "Run native application";
@@ -178,7 +178,7 @@
 "暂无上架应用" = "No apps available yet";
 "有应用上架后，会显示在这里。你也可以从本地安装 .phk 文件。" = "New apps will appear here. You can also install a local .phk file.";
 "应用市场暂时不可用" = "The app market is temporarily unavailable";
-"无法获取 NiuMaStore 的应用列表，请检查网络连接后重试。" = "Couldn’t load apps from NiuMaStore. Check your internet connection and try again.";
+"无法获取 NiMaStore 的应用列表，请检查网络连接后重试。" = "Couldn’t load apps from NiMaStore. Check your internet connection and try again.";
 "应用清单未通过校验，请稍后重试。" = "The app catalog could not be verified. Try again later.";
 "正在加载应用…" = "Loading apps…";
 "搜索应用" = "Search apps";
@@ -189,9 +189,21 @@
 "此应用无需额外授权。" = "This app needs no additional permissions.";
 "卸载“%@”？" = "Uninstall “%@”?";
 "需要使用受控功能时，快乐马会请求授权。" = "NiMa will ask for permission when the app needs access.";
-"此应用在受限进程中运行。如需控制空闲休眠，会在开启开关时请求授权。" = "This app runs in a restricted process. If it needs to prevent idle sleep, it will ask when you turn on the switch.";
+"此应用在受限进程中运行。如果需要保持唤醒，打开菜单开关即可启用。" = "This app runs in a restricted process. If it needs to keep your Mac awake, turning on its menu switch enables that access.";
 "暂无适用于此平台的应用" = "No apps available for this platform";
 "此应用不支持当前平台。" = "This app does not support this platform.";
 "正在打开应用…" = "Opening app…";
 "等待应用窗口超时，点按应用可重试。" = "The app window took too long to open. Click the app to try again.";
 "应用启动失败，点按应用可重试。" = "The app could not open. Click it to try again.";
+"其他镜像" = "Other mirror";
+"国内镜像" = "China mirror";
+"选择镜像" = "Select mirror";
+"应用市场和 NiMa 更新来源" = "App Market and NiMa update source";
+"打开" = "Open";
+"启用应用" = "Enable app";
+"禁用应用" = "Disable app";
+"暂时无法加载更多应用" = "Could not load more apps";
+
+"将退出应用并清理缓存和组件。保存在应用外的文件会保留。" = "The app will quit and its cache and components will be removed. Files saved outside the app will remain.";
+
+"保留设置和应用数据" = "Keep settings and app data";

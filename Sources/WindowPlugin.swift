@@ -156,6 +156,21 @@ extension PluginPackage {
         guard Data(digest).hexString == manifest.files?.first(where: { $0.path == "MacOS/PluginApp" })?.sha256,
               let bundle = Bundle(url: app), bundle.bundleIdentifier == "local.niuma.plugin." + id,
               bundle.executableURL?.lastPathComponent == "PluginApp" else { throw PluginError.invalid }
+        if manifest.authorWindow {
+            let plist = try Data(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
+            guard Data(SHA256.hash(data: plist)).hexString == manifest.files?.first(where: { $0.path == "Info.plist" })?.sha256,
+                  let info = try PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any]
+            else { throw PluginError.invalid }
+            if manifest.managedWindow != nil || info["NiMaManagedWindow"] != nil {
+                func boolean(_ key: String, _ expected: Bool) -> Bool {
+                    guard let value = info[key] as? NSNumber else { return false }
+                    return CFGetTypeID(value) == CFBooleanGetTypeID() && value.boolValue == expected
+                }
+                guard manifest.managedWindow == "1", info["NiMaManagedWindow"] as? String == "1",
+                      boolean("LSUIElement", true), info["LSBackgroundOnly"] == nil || boolean("LSBackgroundOnly", false)
+                else { throw PluginError.invalid }
+            }
+        }
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
               SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), nil) == errSecSuccess

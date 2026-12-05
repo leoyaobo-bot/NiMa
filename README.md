@@ -25,15 +25,15 @@ NiMa是一个 macOS 菜单栏里的第三方应用平台。你可以从应用市
 | 禁止休眠 | 开会投屏前，点开菜单里的开关，电脑空闲时也能保持亮屏。会后关掉，恢复原来的休眠设置。 |
 | PDF转换工具 | 把 Word、PowerPoint 文件或图片拖进转换窗口，预览、选页、加水印，再导出 PDF。安装后断网也能转换。 |
 
-工具有新版时，可以在市场里更新。在 **应用管理 → 已安装** 可以查看授权、停用或卸载单个工具。[浏览 NiuMaStore 应用目录](https://github.com/leoyaobo-bot/NiuMaStore/tree/main/apps)
+工具有新版时，可以在市场里更新。在 **应用管理 → 已安装** 可以查看授权、停用或卸载单个工具。[浏览 NiuMaStore 应用目录](https://github.com/leoyaobo-bot/NiMaStore/tree/main/apps)
 
 ## 让有同样需要的人也能用上
 
-你可以直接把签名的 `.phk` 文件发给同事，对方拖进NiMa就能安装。想让更多人找到它，可以在「快速接入」展开可选的第三步，请 AI 用**你自己的 GitHub 账号**向 NiuMaStore 投稿。通过审核并上架后，其他人就能从应用市场安装，你也可以用同一作者身份提交新版。[投稿入口](https://github.com/leoyaobo-bot/NiuMaStore/tree/main/submissions)
+你可以直接把签名的 `.phk` 文件发给同事，对方拖进NiMa就能安装。想让更多人找到它，可以在「快速接入」展开可选的第三步，请 AI 用**你自己的 GitHub 账号**向 NiuMaStore 投稿。通过审核并上架后，其他人就能从应用市场安装，你也可以用同一作者身份提交新版。[投稿入口](https://github.com/leoyaobo-bot/NiMaStore/tree/main/submissions)
 
 ## 给应用作者和平台开发者
 
-- **做自己的应用。** 在独立工程里编写功能，把代码和资源一起打成 `.phk`。NiMa支持离线网页工具、原生菜单开关和原生窗口应用。接入已有工具也沿用这套方式，无需修改NiMa源码。[NiuMaStore 技能](https://github.com/leoyaobo-bot/NiuMaStore/tree/main/skill/niuma-app) · [作者指南](docs/plugins/quick-start.md) · [原生窗口接入](docs/plugins/native-window.md)
+- **做自己的应用。** 在独立工程里编写功能，把代码和资源一起打成 `.phk`。NiMa支持离线网页工具、原生菜单开关和原生窗口应用。接入已有工具也沿用这套方式，无需修改NiMa源码。[NiuMaStore 技能](https://github.com/leoyaobo-bot/NiMaStore/tree/main/skill/niuma-app) · [作者指南](docs/plugins/quick-start.md) · [原生窗口接入](docs/plugins/native-window.md)
 - **维护NiMa本体。** 本仓库维护菜单栏、设置、应用安装与运行、授权和更新。两款示例工具由独立工程维护。使用本文中的两款市场应用需要NiMa**构建 24 或更高版本**。
 
 在配备 Apple 芯片、运行 macOS 15 或更高版本的 Mac 上，安装 Xcode Command Line Tools 后，从本目录构建并检查平台包：
@@ -43,7 +43,7 @@ NiMa是一个 macOS 菜单栏里的第三方应用平台。你可以从应用市
 bash scripts/test-host-bundle.sh
 ```
 
-生成的应用在 `build/快乐马.app`。NiMa启动时检查客户端更新；有新版时，点击菜单面板「设置」旁的上箭头即可下载、校验、安装并重新打开。请从可写入的目录运行应用。[客户端发布记录](https://github.com/leoyaobo-bot/NiMa/releases)
+生成的应用在 `build/NiMa.app`。NiMa启动时检查客户端更新；有新版时，点击菜单面板「设置」旁的上箭头即可下载、校验、安装并重新打开。请从可写入的目录运行应用。[客户端发布记录](https://github.com/leoyaobo-bot/NiMa/releases)
 
 <details>
 <summary>平台测试渠道与分发</summary>

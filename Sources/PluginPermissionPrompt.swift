@@ -6,7 +6,10 @@ final class PluginPermissionPrompt: NSPanel {
     private var reply: CheckedContinuation<Bool, Never>?
     private var allowed = false
 
-    static func request(title: String, detail: String, parent: NSWindow? = nil) async -> Bool {
+    static func request(title: String, detail: String, parent: NSWindow? = nil, fromMenu: Bool = false) async -> Bool {
+        // MenuBarExtra can dismiss its window on mouse-down in an attached sheet,
+        // hiding the sheet before its button receives mouse-up.
+        if fromMenu { parent?.close() }
         if let pending {
             pending.makeKeyAndOrderFront(nil)
             return false
@@ -16,7 +19,7 @@ final class PluginPermissionPrompt: NSPanel {
         return await withCheckedContinuation { reply in
             panel.reply = reply
             NSApp.activate()
-            if let parent, parent.isVisible {
+            if !fromMenu, let parent, parent.isVisible {
                 parent.beginSheet(panel) { _ in panel.finishRequest() }
             } else {
                 panel.center()
@@ -26,14 +29,18 @@ final class PluginPermissionPrompt: NSPanel {
     }
 
     private init(title: String, detail: String) {
-        super.init(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        super.init(contentRect: .zero, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
         self.title = L10n.text("插件权限")
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
 
         let heading = NSTextField(wrappingLabelWithString: title)
-        heading.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        heading.font = .systemFont(ofSize: 15, weight: .semibold)
+        heading.alignment = .center
         let explanation = NSTextField(wrappingLabelWithString: detail)
+        explanation.alignment = .center
         explanation.textColor = .secondaryLabelColor
         let cancel = NSButton(title: L10n.text("取消"), target: self, action: #selector(cancelOperation(_:)))
         cancel.keyEquivalent = "\u{1b}"
@@ -41,19 +48,30 @@ final class PluginPermissionPrompt: NSPanel {
         allow.keyEquivalent = "\r"
         let buttons = NSStackView(views: [cancel, allow])
         buttons.spacing = 8
+        buttons.distribution = .fillEqually
+        let stack = NSStackView(views: [heading, explanation, buttons])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 6
+        stack.setCustomSpacing(20, after: explanation)
 
-        let content = NSStackView(views: [heading, explanation, buttons])
-        content.orientation = .vertical
-        content.alignment = .trailing
-        content.spacing = 8
-        content.setCustomSpacing(18, after: explanation)
-        content.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        let root = NSView()
+        root.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let textWidth: CGFloat = 280
         for label in [heading, explanation] {
-            label.preferredMaxLayoutWidth = 320
-            label.widthAnchor.constraint(equalToConstant: 320).isActive = true
+            label.preferredMaxLayoutWidth = textWidth
+            label.widthAnchor.constraint(equalToConstant: textWidth).isActive = true
         }
-        contentView = content
-        setContentSize(content.fittingSize)
+        NSLayoutConstraint.activate([
+            buttons.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
+            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 24),
+            stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -20)
+        ])
+        contentView = root
+        setContentSize(root.fittingSize)
         defaultButtonCell = allow.cell as? NSButtonCell
     }
 

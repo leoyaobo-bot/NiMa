@@ -52,15 +52,43 @@ struct WindowPluginTests {
             try FileManager.default.removeItem(at: damaged)
         }
         if CommandLine.arguments.contains("--check-window") {
-            let manager = PluginManager(directory: directory)
+            _ = NSApplication.shared
+            let suite = "test.permission." + UUID().uuidString
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let manager = PluginManager(directory: directory, defaults: defaults)
+            let menuRow = manager.store.items.first!
             do {
                 try await manager.openApplication(package.id)
                 fatalError("Opened before permission was granted")
             } catch PluginError.fileAccess {}
-            try manager.setFileAccess(package.id, true)
+            let panel = NSPanel(contentRect: NSRect(x: 100, y: 100, width: 248, height: 180),
+                                styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.isReleasedWhenClosed = false
+            panel.makeKeyAndOrderFront(nil)
+            defer { panel.close() }
+            func respond(_ allow: Bool) -> Task<Bool, Never> {
+                Task { @MainActor in
+                    for _ in 0..<100 {
+                        if Task.isCancelled { return false }
+                        if let prompt = NSApp.windows.first(where: { $0 is PluginPermissionPrompt && $0.isVisible }) {
+                            if allow { prompt.defaultButtonCell?.performClick(nil) }
+                            else { prompt.cancelOperation(nil) }
+                            return true
+                        }
+                        try? await Task.sleep(for: .milliseconds(30))
+                    }
+                    return false
+                }
+            }
             let bundleID = "local.niuma.plugin." + package.id
             precondition(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty)
-            try await manager.openApplication(package.id)
+            let approve = respond(true)
+            let opened = try await manager.launchWindow(menuRow, parent: panel)
+            let asked = await approve.value
+            precondition(opened && asked && manager.store.items.first!.filesAllowed)
+            let reread = PluginStore(directory: directory, officialKey: PluginManager.samplePublisher)
+            precondition(reread.items.first!.filesAllowed, "Authorization must survive a relaunch")
             guard let process = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
                   process.bundleURL?.resolvingSymlinksInPath().path == app.resolvingSymlinksInPath().path
             else { fatalError("Wrong application launched") }
@@ -78,12 +106,30 @@ struct WindowPluginTests {
                 throw NSError(domain: "Launch returned before the window appeared", code: 1)
             }
             defer { if !process.isTerminated { process.terminate() } }
-            try await manager.openApplication(package.id)
+            panel.close()
+            panel.makeKeyAndOrderFront(nil)
+            precondition(panel.attachedSheet == nil && !NSApp.windows.contains { $0 is PluginPermissionPrompt && $0.isVisible })
+            let duplicate = respond(false)
+            let reopened = try await manager.launchWindow(menuRow, parent: panel)
+            duplicate.cancel()
+            let askedAgain = await duplicate.value
+            guard reopened && !askedAgain else {
+                process.terminate()
+                for _ in 0..<40 where !process.isTerminated { try await Task.sleep(for: .milliseconds(100)) }
+                fputs("FAIL: saved permission prompted again from the retained menu row\n", stderr)
+                exit(1)
+            }
             precondition(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).count == 1)
             do { try manager.remove(package.id); fatalError("Removed open tool") } catch PluginError.windowOpen {}
             process.terminate()
             for _ in 0..<40 where !process.isTerminated { try await Task.sleep(for: .milliseconds(100)) }
             guard process.isTerminated else { fatalError("Tool did not quit") }
+            let grantedRow = manager.store.items.first!
+            try manager.setFileAccess(package.id, false)
+            let cancel = respond(false)
+            let denied = try await manager.launchWindow(grantedRow, parent: panel)
+            let askedAfterRevoke = await cancel.value
+            precondition(!denied && askedAfterRevoke && !manager.store.items.first!.filesAllowed)
             try manager.remove(package.id)
             precondition(!FileManager.default.fileExists(atPath: app.path))
             print("Verified permission, visible plugin window, reopen, close and uninstall")

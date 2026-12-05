@@ -36,6 +36,18 @@ struct MarketDirectoryTests {
             let data = try JSONEncoder().encode(PluginMarket(schema: 1, entries: entries))
             return try JSONEncoder().encode(["catalog": data, "signature": key.signature(for: data)])
         }
+        let thousand = (1...1000).map { row("Tool-\($0)", "macos", "native.toggle") }
+        let large = try PluginMarket.decode(signed(thousand), key: publicKey)
+        precondition(large.entries.count == 1000)
+        precondition(large.matching("", selected: nil, limit: PluginMarket.pageSize).count == 20)
+        precondition(large.matching("Tool-1000", selected: nil, limit: 20).first?.id == thousand.last?.id)
+        var partial = PluginMarket(schema: 1, entries: Array(thousand.prefix(20)), pages: ["next"])
+        do {
+            try partial.appendPage([thousand[0]], digest: "next")
+            fatalError("Duplicate across pages")
+        } catch MarketError.catalog {}
+        try partial.appendPage(Array(thousand[20..<40]), digest: "next")
+        precondition(partial.entries.count == 40 && partial.pages?.isEmpty == true)
         let envelope = try signed(entries)
         for (client, expected) in [(MarketClient.macOS, ["Mac", "Web", "Old Mac", "Old Web"]),
                                    (MarketClient(os: "windows", supportsWeb: false), ["Windows"]),
@@ -69,7 +81,7 @@ struct MarketDirectoryTests {
         precondition(entry.matches("  ｐｄｆ   转换 AUTHOR "))
         precondition(entry.matches("DOcu") && entry.matches(""))
         precondition(!entry.matches("PDF missing"))
-        precondition(entry.iconURL.path == PluginMarket.storeDirectory.appending(path: entry.id + "/icon.png").path && entry.iconURL.query == "build=4")
+        precondition(entry.iconURL(source: .github).path == PluginMarket.storeDirectory.appending(path: entry.id + "/icon.png").path && entry.iconURL(source: .github).query == "build=4")
         precondition(entry.displayVersion == "4")
         var versioned = entry
         versioned.version = "1.2.3"
@@ -77,11 +89,23 @@ struct MarketDirectoryTests {
         CatalogServer.responseData = try Data(contentsOf: URL(fileURLWithPath: "Tests/Fixtures/NiuMaStore-empty.json"))
         let market = try await fetch()
         precondition(market.entries.isEmpty)
-        precondition(CatalogServer.urls.map(\.absoluteString) == ["https://raw.githubusercontent.com/leoyaobo-bot/NiuMaStore/main/apps/catalog.json"])
+        precondition(CatalogServer.urls.map(\.absoluteString) == ["https://raw.githubusercontent.com/leoyaobo-bot/NiMaStore/main/apps/catalog.json"])
         CatalogServer.responseData = Data("{}".utf8)
         do { _ = try await fetch(); fatalError("Accepted invalid catalog") } catch MarketError.catalog {}
         CatalogServer.status = 404
         do { _ = try await fetch(); fatalError("Treated a missing market as empty") } catch MarketError.response {}
+        CatalogServer.status = 200
+        CatalogServer.responseData = try Data(contentsOf: URL(fileURLWithPath: "Tests/Fixtures/NiuMaStore-empty.json"))
+        let (source, _) = try await RepositorySource.github.read { candidate in
+            if candidate == .github { throw URLError(.timedOut) }
+            return try await PluginMarket.browse(source: candidate, key: PluginManager.samplePublisher, session: session)
+        }
+        precondition(source == .domestic && CatalogServer.urls.last?.host == "cnb.cool")
+        do {
+            _ = try await PluginMarket.fetchPage(String(repeating:"0", count:64), from:source,
+                                                   key:PluginManager.samplePublisher, session:session)
+            fatalError("Accepted page from a different snapshot")
+        } catch MarketError.catalog {}
         if CommandLine.arguments.contains("--live") {
             let live = try await PluginMarket.fetch(directory: PluginMarket.storeDirectory, key: PluginManager.samplePublisher)
             print("Verified live NiuMaStore catalog: \(live.entries.count) entries")

@@ -2,15 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ "$(uname -m)" != arm64 ]]; then
-    echo '快乐马当前需要 Apple 芯片 Mac。' >&2
+    echo 'NiMa 当前需要 Apple 芯片 Mac。' >&2
     exit 1
 fi
 
 build="${NIUMA_BUILD_DIR:-$PWD/build}"
-app="$build/快乐马.app"
+app="$build/NiMa.app"
 mkdir -p "$build"
 stage="$(mktemp -d "$build/.niuma-build.XXXXXXXX")"
-staged_app="$stage/快乐马.app"
+staged_app="$stage/NiMa.app"
 previous="$stage/previous.app"
 cleanup() {
     if [[ -d "$previous" && ! -e "$app" ]]; then

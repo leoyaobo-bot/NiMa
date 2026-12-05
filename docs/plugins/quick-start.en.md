@@ -10,12 +10,12 @@ Local test build 21 also supports independently signed Swift menu switches. Use 
 
 ## Build your own
 
-Download [NiuMa-app/skill](https://github.com/leoyaobo-bot/NiuMaStore/tree/main/skill) and extract it into a separate third-party app workspace, then ask “Read niuma-app/SKILL.md and make me a shopping list cleaner that keeps the original order. Show me a clickable preview first.” If your AI has already loaded the skill, ask for niuma-app by name. Once you approve the interaction, the AI can use the bundled packager. The following steps cover manual packaging with the SDK.
+Download [NiuMa-app/skill](https://github.com/leoyaobo-bot/NiMaStore/tree/main/skill) and extract it into a separate third-party app workspace, then ask “Read niuma-app/SKILL.md and make me a shopping list cleaner that keeps the original order. Show me a clickable preview first.” If your AI has already loaded the skill, ask for niuma-app by name. Once you approve the interaction, the AI can use the bundled packager. The following steps cover manual packaging with the SDK.
 
 Use Git, Python 3 and OpenSSL 3. With Homebrew you can install the latter with `brew install openssl@3`; set PHK_OPENSSL for a custom executable location. From an empty working directory:
 
 ```sh
-git clone https://github.com/leoyaobo-bot/NiuMaStore.git
+git clone https://github.com/leoyaobo-bot/NiMaStore.git
 python3 NiuMaStore/sdk/phk.py init MyTool
 ```
 
@@ -37,6 +37,6 @@ Open a pull request from a fork with the .phk, reviewable source, ID, author fin
 
 This profile supports one offline HTML page of up to 512 KiB and a signed envelope of up to 1 MiB. There is no host bridge for files, network, camera, shell or native processes. Window apps with offline resources use the build 22 native window profile.
 
-[Market](https://github.com/leoyaobo-bot/NiuMaStore) · [Packager](https://github.com/leoyaobo-bot/NiuMaStore/blob/main/sdk/phk.py)
+[Market](https://github.com/leoyaobo-bot/NiMaStore) · [Packager](https://github.com/leoyaobo-bot/NiMaStore/blob/main/sdk/phk.py)
 
 Place an optional `icon.png` **beside the manifest.json passed to the packager**. Use a static square PNG (256×256 recommended, up to 512×512 and 128 KiB). The packager includes it in the signed package. Use Happy Horse build 23 or later for packages with icons. The menu panel and Installed list use this image offline, with a default when absent. Replace or remove it and increment the build for updates.

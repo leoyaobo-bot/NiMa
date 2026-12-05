@@ -9,6 +9,6 @@ shift
 cd "$(dirname "$0")/.."
 work="$(mktemp -d)"
 trap 'rm -r "$work"' EXIT
-xcrun swiftc -swift-version 5 Sources/{Localization,PluginWorker,WindowPlugin,WebPlugin,PluginStore,PluginMarket,PluginManager}.swift Tests/WindowPluginTests.swift -o "$work/check"
+xcrun swiftc -swift-version 5 Sources/{Localization,PluginWorker,WindowPlugin,WebPlugin,PluginStore,PluginMarket,PluginManager,PluginPermissionPrompt}.swift Tests/WindowPluginTests.swift -o "$work/check"
 "$work/check" "$package" "$work/Plugins" "$@" > "$work/result"
 echo 'Verified signed window plugin in a temporary installation.'

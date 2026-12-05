@@ -10,7 +10,7 @@
 
 ## 做自己的应用
 
-从 [NiuMa-app/skill](https://github.com/leoyaobo-bot/NiuMaStore/tree/main/skill) 下载技能包，解压到独立的第三方应用工作区。然后告诉 AI：
+从 [NiuMa-app/skill](https://github.com/leoyaobo-bot/NiMaStore/tree/main/skill) 下载技能包，解压到独立的第三方应用工作区。然后告诉 AI：
 
 > 请读取 niuma-app/SKILL.md，帮我做一个快乐马购物清单工具，去掉重复项，保留原来的顺序。先给我点点看。
 
@@ -19,7 +19,7 @@
 **在 Mac 上准备一次环境。** 使用 Python 3、Git 和 OpenSSL 3。已用 Homebrew 的作者可用 `brew install openssl@3` 安装 OpenSSL；若安装在自定义目录，通过 `PHK_OPENSSL` 指向可执行文件。新建空工作目录，然后执行：
 
 ```sh
-git clone https://github.com/leoyaobo-bot/NiuMaStore.git
+git clone https://github.com/leoyaobo-bot/NiMaStore.git
 python3 NiuMaStore/sdk/phk.py init MyTool
 ```
 
@@ -42,12 +42,12 @@ python3 NiuMaStore/sdk/phk.py pack MyTool MyTool-1.phk
 
 ## 分享给其他人
 
-1. 在 [NiuMaStore](https://github.com/leoyaobo-bot/NiuMaStore) 发起投稿。可以从自己的 Fork 提交 Pull Request，将新版本 .phk、可审阅的源文件、作者指纹、应用 ID、更新说明和两条试用步骤放入 `submissions/应用ID/`。登录你自己的 GitHub 账号并创建 PR；PR 顶部的 @用户名就是投稿人。首次上架、更新说明、提交新版或申请下架都从这个账号发起。作者不需要市场写权限。
+1. 在 [NiuMaStore](https://github.com/leoyaobo-bot/NiMaStore) 发起投稿。可以从自己的 Fork 提交 Pull Request，将新版本 .phk、可审阅的源文件、作者指纹、应用 ID、更新说明和两条试用步骤放入 `submissions/应用ID/`。登录你自己的 GitHub 账号并创建 PR；PR 顶部的 @用户名就是投稿人。首次上架、更新说明、提交新版或申请下架都从这个账号发起。作者不需要市场写权限。
 2. 维护者从 GitHub 的 PR 记录核实投稿人的账号 ID，登记应用 ID 与签名公钥；后续申请对照首次记录审核。作者显示名可自定义。维护者审阅源文件与包内页面，在兼容客户端试装。通过后收录原签名包，并用市场身份签署 apps/catalog.json。当前为人工审核。更新时须保持原作者身份、递增 build，并说明变化。
 3. 请另一位使用兼容客户端的人打开应用市场，重新打开市场，安装并运行你提供的用例。上架成功应能从市场下载、在快乐马窗口运行，并显示你自己的作者名。
 
 **当前能力。** 该格式只接受单个自包含 HTML 页面（最多 512 KiB），签名封装最多 1 MiB。用户可以输入或粘贴文字，程序可在页面内计算和展示结果。没有宿主文件、终端、相机或网络授权接口。带引擎的工具使用上方的原生窗口入口。防止休眠等后台工具使用[原生菜单开关](native-switch.md)。
 
-[打包工具](https://github.com/leoyaobo-bot/NiuMaStore/blob/main/sdk/phk.py)
+[打包工具](https://github.com/leoyaobo-bot/NiMaStore/blob/main/sdk/phk.py)
 
 可选图标放在**打包输入目录**，与 `manifest.json` 同级，文件名为 `icon.png`。使用正方形静态 PNG，建议 256×256，最长边 512 像素、文件最大 128 KiB。打包器自动将其纳入作者签名。带图标的包使用快乐马构建 23 或更高兼容版试装，面板和「已安装」离线显示同一张图；缺图使用默认图标。更新时替换或删除该文件并递增 `build`。

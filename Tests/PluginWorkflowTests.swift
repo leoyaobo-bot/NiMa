@@ -21,10 +21,19 @@ struct PluginWorkflowTests {
         // Also exercise a standalone package installation with NO bundled example to fall back on.
         let standalone = PluginManager(directory: root.appendingPathComponent("bare"))
         try standalone.install(first)
-        try standalone.setPowerAllowed(first.id, true)
+        precondition(!standalone.active(first.id))
         try await standalone.toggle(first.id, on: true)
         try checkPower(standalone, package: first)
-        standalone.stopAll()
+        try await standalone.toggle(first.id, on: false)
+        precondition(!standalone.active(first.id))
+        try standalone.setPowerAllowed(first.id, false)
+        try standalone.install(update)
+        let restarted = PluginManager(directory: root.appendingPathComponent("bare"))
+        do {
+            try await restarted.toggle(first.id, on: true)
+            fatalError("Revoked power access was enabled again")
+        } catch PluginError.permission {}
+        precondition(!restarted.active(first.id))
 
         let hostPID = getpid()
         precondition(manager.store.items.first?.package.manifest.format == 1)
@@ -63,8 +72,7 @@ struct PluginWorkflowTests {
         try manager.install(personal)
         try await expectFailure { try reader.remove(update.id) }
         precondition(reader.store.items.contains { $0.id == personal.id })
-        try await expectFailure { try await manager.toggle(personal.id, on: true) }
-        try manager.setPowerAllowed(personal.id, true)
+        precondition(!manager.active(personal.id))
         try await manager.toggle(personal.id, on: true)
         let oldPID = manager.workerPID(personal.id)!
         try manager.enable(personal.id, on: false)

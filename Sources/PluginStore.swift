@@ -20,6 +20,7 @@ struct PluginManifest: Codable {
     var files: [PluginFile]? = nil
     var html: String? = nil
     var iconPNG: Data? = nil
+    var managedWindow: String? = nil
     var isPHK: Bool { (4...6).contains(format) }
     var opensWindow: Bool { isWindow || format == 4 }
     var isWindow: Bool { format == 3 || format == 6 }
@@ -63,6 +64,7 @@ struct PluginPackage {
     let bytes: Data
     var payloadURL: URL? = nil
     var compressedSize: Int64? = nil
+    var marketVersion: String? = nil
     var id: String { manifest.id.lowercased() }
 
     var packageSize: Int64 {
@@ -185,6 +187,9 @@ struct PluginPackage {
             base.insert("summary")
         }
         var keys = Set(fields.keys)
+        if keys.remove("managedWindow") != nil {
+            guard manifest.authorWindow, manifest.managedWindow == "1" else { throw PluginError.invalid }
+        }
         if manifest.isPHK { keys.remove("platform") }
         if keys.remove("iconPNG") != nil {
             guard manifest.isPHK, manifest.iconPNG != nil else { throw PluginError.invalid }
@@ -246,7 +251,9 @@ enum PluginAccess: String {
 struct InstalledPlugin: Identifiable {
     let package: PluginPackage
     var enabled: Bool
-    var powerAllowed = false
+    // An absent decision can be granted by the first deliberate menu toggle.
+    var powerDecision: Bool? = nil
+    var powerAllowed: Bool { powerDecision == true }
     var filesAllowed = false
     var id: String { package.id }
 
@@ -278,7 +285,7 @@ enum PluginError: LocalizedError {
         case .fileAccess: key = "请先允许插件处理所选文件。"
         case .workerTimeout: key = "插件启动超时，请稍后重试。"
         case .worker: key = "插件未能在受限环境中启动。"
-        case .permission: key = "请先允许此插件控制空闲休眠。"
+        case .permission: key = "请在「设置 → 应用管理 → 已安装 → 查看授权」中开启「控制空闲休眠」。"
         case .unreviewed: key = "此原生插件尚未获得受信任发布者签名。"
         case .invalid: key = "插件格式、签名或声明的功能无效。"
         case .publisher: key = "发布身份不匹配，无法替换此插件。"
@@ -299,6 +306,7 @@ final class PluginStore {
         let powerAllowed: Bool?
         let filesAllowed: Bool?
         var compressedSize: Int64? = nil
+        var marketVersion: String? = nil
     }
     private let file: URL
     let officialKey: Data
@@ -334,9 +342,10 @@ final class PluginStore {
                 do {
                     var package = try PluginPackage.decode(record.bytes)
                     if package.manifest.isPHK { package.compressedSize = record.compressedSize }
+                    package.marketVersion = record.marketVersion
                     try verifyPublisher(package)
                     guard seen.insert(package.id).inserted else { throw PluginError.storage }
-                    items.append(InstalledPlugin(package: package, enabled: record.enabled, powerAllowed: record.powerAllowed ?? false, filesAllowed: record.filesAllowed ?? false))
+                    items.append(InstalledPlugin(package: package, enabled: record.enabled, powerDecision: record.powerAllowed, filesAllowed: record.filesAllowed ?? false))
                 } catch {
                     unreadable.append(record)
                 }
@@ -367,6 +376,9 @@ final class PluginStore {
         try verifyPublisher(package)
         if let old = items.first(where: { $0.id == package.id }) {
             guard package.publisher == old.package.publisher else { throw PluginError.publisher }
+            if old.package.manifest.managedWindow != nil && package.manifest.managedWindow == nil {
+                throw PluginError.invalid
+            }
             guard package.manifest.build > old.package.manifest.build else { throw PluginError.version }
         }
     }
@@ -388,7 +400,7 @@ final class PluginStore {
         try validateInstall(package)
         var next = items
         if let i = next.firstIndex(where: { $0.id == package.id }) {
-            next[i] = InstalledPlugin(package: package, enabled: next[i].enabled, powerAllowed: next[i].requestedAccess.contains(.power) && next[i].powerAllowed, filesAllowed: next[i].package.manifest.format == package.manifest.format && next[i].filesAllowed)
+            next[i] = InstalledPlugin(package: package, enabled: next[i].enabled, powerDecision: next[i].requestedAccess.contains(.power) ? next[i].powerDecision : nil, filesAllowed: next[i].package.manifest.format == package.manifest.format && next[i].filesAllowed)
         } else {
             next.append(InstalledPlugin(package: package, enabled: true))
         }
@@ -414,7 +426,7 @@ final class PluginStore {
     func setPowerAllowed(_ id: String, _ allowed: Bool) throws {
         var next = items
         guard let i = next.firstIndex(where: { $0.id == id }) else { throw PluginError.storage }
-        next[i].powerAllowed = allowed
+        next[i].powerDecision = allowed
         try save(next)
     }
 
@@ -425,11 +437,82 @@ final class PluginStore {
         try save(next)
     }
 
-    func remove(_ id: String) throws { try save(items.filter { $0.id != id }) }
+    // Stable across builds; another signing key cannot inherit retained settings.
+    func managedRoot(_ package: PluginPackage) -> URL {
+        let key = SHA256.hash(data: package.publisher).map { String(format: "%02x", $0) }.joined()
+        return file.deletingLastPathComponent().appendingPathComponent("Managed")
+            .appendingPathComponent(package.id + "-" + key)
+    }
+
+    private static let folders = ["Data", "Cache", "Components", "Temp"]
+
+    private func checkedDirectory(_ url: URL, create: Bool) throws {
+        var info = stat()
+        if lstat(url.path, &info) != 0 {
+            guard errno == ENOENT else { throw PluginError.storage }
+            if create { guard mkdir(url.path, 0o700) == 0 else { throw PluginError.storage } }
+        } else if info.st_mode & S_IFMT != S_IFDIR {
+            throw PluginError.storage
+        }
+    }
+
+    func managedEnvironment(_ package: PluginPackage, create: Bool = true) throws -> [String: String] {
+        guard package.manifest.managedWindow != nil else { return [:] }
+        let root = managedRoot(package)
+        for url in [file.deletingLastPathComponent(), root.deletingLastPathComponent(), root] {
+            try checkedDirectory(url, create: create)
+        }
+        var result = [String: String]()
+        for name in Self.folders {
+            let url = root.appendingPathComponent(name)
+            try checkedDirectory(url, create: create)
+            result["NIMA_" + name.uppercased() + "_DIR"] = url.path
+        }
+        result["TMPDIR"] = root.appendingPathComponent("Temp").path + "/"
+        return result
+    }
+
+    func remove(_ id: String, keepData: Bool = false) throws {
+        let next = items.filter { $0.id != id }
+        guard let package = items.first(where: { $0.id == id })?.package,
+              package.manifest.managedWindow != nil else { try save(next); return }
+        let fm = FileManager.default
+        let root = managedRoot(package)
+        let app = applicationURL(package)
+        var moved = [(URL, URL)]()
+        func restore() {
+            for (original, staged) in moved.reversed() { try? fm.moveItem(at: staged, to: original) }
+        }
+        try save(next, rollback: restore) {
+            _ = try managedEnvironment(package, create: false)
+            try checkedDirectory(app.deletingLastPathComponent(), create: false)
+            try checkedDirectory(app, create: false)
+            // Never traverse an engine volume left mounted after a crash.
+            var mounts: UnsafeMutablePointer<statfs>?
+            let count = getmntinfo(&mounts, MNT_NOWAIT)
+            guard count > 0, let mounts else { throw PluginError.storage }
+            for i in 0..<Int(count) {
+                let path = withUnsafeBytes(of: mounts[i].f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+                let point = URL(fileURLWithPath: path).resolvingSymlinksInPath().path + "/"
+                if [root, app].contains(where: { point.hasPrefix($0.resolvingSymlinksInPath().path + "/") }) {
+                    throw PluginError.windowOpen
+                }
+            }
+            let targets = keepData ? Self.folders.filter { $0 != "Data" }.map { root.appendingPathComponent($0) } : [root]
+            do {
+                for url in [app] + targets where fm.fileExists(atPath: url.path) {
+                    let staged = file.deletingLastPathComponent().appendingPathComponent(".remove-" + UUID().uuidString)
+                    try fm.moveItem(at: url, to: staged)
+                    moved.append((url, staged))
+                }
+            } catch { restore(); throw error }
+        }
+        for (_, staged) in moved { try fm.removeItem(at: staged) }
+    }
 
     private func save(_ next: [InstalledPlugin], rollback: () -> Void = {}, prepare: () throws -> Void = {}) throws {
         guard !loadFailed else { throw PluginError.storage }
-        let records = next.map { Record(bytes: $0.package.bytes, enabled: $0.enabled, powerAllowed: $0.powerAllowed, filesAllowed: $0.filesAllowed, compressedSize: $0.package.compressedSize) } + unreadable
+        let records = next.map { Record(bytes: $0.package.bytes, enabled: $0.enabled, powerAllowed: $0.powerDecision, filesAllowed: $0.filesAllowed, compressedSize: $0.package.compressedSize, marketVersion: $0.package.marketVersion) } + unreadable
         let data = try JSONEncoder().encode(records)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let lock = open(file.appendingPathExtension("lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
