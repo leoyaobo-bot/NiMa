@@ -94,7 +94,10 @@ def upload(base, release_id, file):
     expected = urllib.parse.urlsplit(endpoint).path + '/asset-upload-confirmation/'
     if (parsed.scheme != 'https' or parsed.netloc != 'api.cnb.cool' or
             not parsed.path.startswith(expected) or parsed.query or parsed.fragment):
-        raise ValueError('Refusing untrusted upload confirmation URL')
+        raise ValueError('Refusing untrusted upload confirmation URL: '
+            + f'origin_ok={parsed.scheme == "https" and parsed.netloc == "api.cnb.cool"}, '
+            + f'prefix_ok={parsed.path.startswith(expected)}, folded_prefix_ok={parsed.path.lower().startswith(expected.lower())}, '
+            + f'query_present={bool(parsed.query)}, fragment_present={bool(parsed.fragment)}')
     put_file(signed['upload_url'], file)
     api(verify + '?ttl=0', 'POST')
 
