@@ -153,13 +153,27 @@ struct PluginPackage {
 
     static func parseManifest(_ data: Data) throws -> PluginManifest {
         guard data.count <= sizeLimit,
-              let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
-              let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { throw PluginError.invalid }
+        // decode(_:) verifies the author signature before we trust a package target.
+        let declaredPlatform = fields["platform"] as? String
+        if fields["platform"] != nil {
+            guard let declaredPlatform, !declaredPlatform.isEmpty else { throw PluginError.invalid }
+            guard MarketClient.current.supports(platform: declaredPlatform) else { throw MarketError.platform }
+        }
+        guard let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
               UUID(uuidString: manifest.id) != nil, manifest.build > 0,
               Set(manifest.name.keys) == ["zh-Hans", "en"],
               manifest.name.values.allSatisfy({ !$0.trimmingCharacters(in: .whitespaces).isEmpty &&
                   $0.count <= 50 && $0.rangeOfCharacter(from: .controlCharacters) == nil })
         else { throw PluginError.invalid }
+        if (1...6).contains(manifest.format) {
+            let runtimePlatform = manifest.format == 4 ? "web" : "macos"
+            guard MarketClient.current.supports(platform: runtimePlatform) else { throw MarketError.platform }
+            guard declaredPlatform == nil || (manifest.isPHK && declaredPlatform == runtimePlatform) else {
+                throw PluginError.invalid
+            }
+        }
         var base: Set<String> = ["format", "id", "build", "name", "action"]
         if fields.keys.contains("authorName") {
             guard let author = manifest.authorName, !author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -171,6 +185,7 @@ struct PluginPackage {
             base.insert("summary")
         }
         var keys = Set(fields.keys)
+        if manifest.isPHK { keys.remove("platform") }
         if keys.remove("iconPNG") != nil {
             guard manifest.isPHK, manifest.iconPNG != nil else { throw PluginError.invalid }
         }
@@ -250,14 +265,18 @@ struct InstalledPlugin: Identifiable {
 }
 
 enum PluginError: LocalizedError {
+    case launchTimeout, launchFailed, workerTimeout
     case dropFile, summary, invalid, publisher, version, storage, active, changed, permission, unreviewed, worker, windowOpen, fileAccess
     var errorDescription: String? {
         let key: String
         switch self {
+        case .launchTimeout: key = "等待应用窗口超时，点按应用可重试。"
+        case .launchFailed: key = "应用启动失败，点按应用可重试。"
         case .dropFile: key = "请一次拖入一个 .phk 安装包。"
         case .summary: return L10n.text("请填写中英文工具描述，每项最多 240 个字符。")
         case .windowOpen: key = "请先关闭插件窗口，完成当前任务后重试。"
         case .fileAccess: key = "请先允许插件处理所选文件。"
+        case .workerTimeout: key = "插件启动超时，请稍后重试。"
         case .worker: key = "插件未能在受限环境中启动。"
         case .permission: key = "请先允许此插件控制空闲休眠。"
         case .unreviewed: key = "此原生插件尚未获得受信任发布者签名。"

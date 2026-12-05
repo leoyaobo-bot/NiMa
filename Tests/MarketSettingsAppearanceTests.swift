@@ -29,7 +29,8 @@ struct MarketSettingsAppearanceTests {
         URLProtocol.registerClass(SettingsCatalog.self)
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let view = HappyHorseSettings(manager: PluginManager(directory: directory), update: ClientUpdater(), presentUpdate: {})
+        let view = HappyHorseSettings(manager: PluginManager(directory: directory), update: ClientUpdater(),
+                                     quickStart: .constant(false), marketTab: .constant(0), presentUpdate: {})
         let dark = CommandLine.arguments.contains("dark")
         // Render the prototype's sRGB swatch in the same bitmap to account for the display profile.
         let rgb8 = dark ? [49, 51, 54] : [241, 242, 244]

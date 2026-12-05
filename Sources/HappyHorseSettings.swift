@@ -5,8 +5,8 @@ struct HappyHorseSettings: View {
     let manager: PluginManager
     let update: ClientUpdater
     private typealias LocalState = SwiftUI.State
-    @LocalState private var quickStart = false
-    @LocalState private var marketTab = 0
+    @Binding var quickStart: Bool
+    @Binding var marketTab: Int
     @LocalState private var idea = L10n.text("@NiuMaStore 帮我做一个「防止休眠」开关。我开会投屏时，希望电脑即使没人操作也能保持亮屏。在快乐马菜单里打开开关就保持唤醒，关掉就恢复原来的休眠设置。先让我看看这个开关的原型。")
     let presentUpdate: () -> Void
     private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -127,7 +127,7 @@ struct QuickStartPage: View {
                         showsSubmission.toggle()
                     } label: {
                         HStack(spacing: 8) {
-                            heading(3, "把工具上架到应用市场")
+                            heading(3, "上架")
                             Text(L10n.text("可选")).font(.caption).foregroundStyle(.secondary)
                             Spacer()
                             Image(systemName: showsSubmission ? "chevron.down" : "chevron.right")

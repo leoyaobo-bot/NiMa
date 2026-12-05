@@ -4,7 +4,7 @@ import IOKit.pwr_mgt
 
 @main
 struct PluginWorkflowTests {
-    static func main() throws {
+    @MainActor static func main() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -22,38 +22,38 @@ struct PluginWorkflowTests {
         let standalone = PluginManager(directory: root.appendingPathComponent("bare"))
         try standalone.install(first)
         try standalone.setPowerAllowed(first.id, true)
-        try standalone.toggle(first.id, on: true)
+        try await standalone.toggle(first.id, on: true)
         try checkPower(standalone, package: first)
         standalone.stopAll()
 
         let hostPID = getpid()
         precondition(manager.store.items.first?.package.manifest.format == 1)
-        try expectFailure { try manager.toggle(legacy.id, on: true) }
+        try await expectFailure { try await manager.toggle(legacy.id, on: true) }
         try manager.setPowerAllowed(legacy.id, true)
-        try expectFailure { try manager.toggle(legacy.id, on: true) }
+        try await expectFailure { try await manager.toggle(legacy.id, on: true) }
         try manager.install(first)
-        try manager.toggle(first.id, on: true)
+        try await manager.toggle(first.id, on: true)
         try checkPower(manager, package: first)
-        try expectFailure { try manager.install(update) }
-        try manager.toggle(first.id, on: false)
+        try await expectFailure { try manager.install(update) }
+        try await manager.toggle(first.id, on: false)
         try manager.install(update)
-        try manager.toggle(update.id, on: true)
+        try await manager.toggle(update.id, on: true)
         try checkPower(manager, package: update)
         try manager.setPowerAllowed(update.id, false)
         precondition(!manager.active(update.id))
-        try expectFailure { try manager.toggle(update.id, on: true) }
+        try await expectFailure { try await manager.toggle(update.id, on: true) }
         let reader = PluginManager(directory: root)
         precondition(reader.store.items.first?.powerAllowed == false)
-        try expectFailure { try manager.install(first) }
+        try await expectFailure { try manager.install(first) }
 
         let key = Curve25519.Signing.PrivateKey()
         var altered = update.manifest
         altered.id = UUID().uuidString
         let unsignedPublisher = try PluginPackage.decode(PluginPackage.sign(altered, with: key))
-        try expectFailure { try manager.install(unsignedPublisher) }
+        try await expectFailure { try manager.install(unsignedPublisher) }
         var damaged = try JSONSerialization.jsonObject(with: first.bytes) as! [String: Any]
         damaged["manifest"] = try JSONEncoder().encode(altered).base64EncodedString()
-        try expectFailure { _ = try PluginPackage.decode(JSONSerialization.data(withJSONObject: damaged)) }
+        try await expectFailure { _ = try PluginPackage.decode(JSONSerialization.data(withJSONObject: damaged)) }
 
         var personalDescription = first.manifest
         personalDescription.summary = ["zh-Hans": "测试描述", "en": "Test description"]
@@ -61,16 +61,16 @@ struct PluginWorkflowTests {
         personalDescription.id = UUID().uuidString
         let personal = try PluginPackage.decode(PluginPackage.sign(personalDescription, with: key))
         try manager.install(personal)
-        try expectFailure { try reader.remove(update.id) }
+        try await expectFailure { try reader.remove(update.id) }
         precondition(reader.store.items.contains { $0.id == personal.id })
-        try expectFailure { try manager.toggle(personal.id, on: true) }
+        try await expectFailure { try await manager.toggle(personal.id, on: true) }
         try manager.setPowerAllowed(personal.id, true)
-        try manager.toggle(personal.id, on: true)
+        try await manager.toggle(personal.id, on: true)
         let oldPID = manager.workerPID(personal.id)!
         try manager.enable(personal.id, on: false)
         precondition(!manager.active(personal.id) && kill(oldPID, 0) != 0)
         try manager.enable(personal.id, on: true)
-        try manager.toggle(personal.id, on: true)
+        try await manager.toggle(personal.id, on: true)
         let uninstallPID = manager.workerPID(personal.id)!
         try manager.remove(personal.id)
         precondition(kill(uninstallPID, 0) != 0)
@@ -101,8 +101,8 @@ struct PluginWorkflowTests {
         fatalError("Missing system or display assertion for worker PID \(pid)")
     }
 
-    static func expectFailure(_ operation: () throws -> Void) throws {
-        do { try operation() } catch { return }
+    @MainActor static func expectFailure(_ operation: () async throws -> Void) async throws {
+        do { try await operation() } catch { return }
         fatalError("Operation unexpectedly succeeded")
     }
 }

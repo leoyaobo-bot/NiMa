@@ -6,7 +6,7 @@ final class PluginPermissionPrompt: NSPanel {
     private var reply: CheckedContinuation<Bool, Never>?
     private var allowed = false
 
-    static func request(title: String, detail: String) async -> Bool {
+    static func request(title: String, detail: String, parent: NSWindow? = nil) async -> Bool {
         if let pending {
             pending.makeKeyAndOrderFront(nil)
             return false
@@ -15,9 +15,13 @@ final class PluginPermissionPrompt: NSPanel {
         pending = panel
         return await withCheckedContinuation { reply in
             panel.reply = reply
-            panel.center()
             NSApp.activate()
-            panel.makeKeyAndOrderFront(nil)
+            if let parent, parent.isVisible {
+                parent.beginSheet(panel) { _ in panel.finishRequest() }
+            } else {
+                panel.center()
+                panel.makeKeyAndOrderFront(nil)
+            }
         }
     }
 
@@ -53,6 +57,19 @@ final class PluginPermissionPrompt: NSPanel {
         defaultButtonCell = allow.cell as? NSButtonCell
     }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // A menu-bar panel can host a sheet without becoming the application's key window.
+        if sheetParent != nil, event.window === self, !event.isARepeat,
+           event.modifierFlags.intersection([.shift, .option, .control, .command]).isEmpty {
+            switch event.charactersIgnoringModifiers {
+            case "\r": approve(); return true
+            case "\u{1b}": cancelOperation(nil); return true
+            default: break
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     @objc private func approve() {
         allowed = true
         close()
@@ -61,7 +78,13 @@ final class PluginPermissionPrompt: NSPanel {
     override func cancelOperation(_ sender: Any?) { close() }
 
     override func close() {
+        if let parent = sheetParent { parent.endSheet(self) }
         super.close()
+        finishRequest()
+    }
+
+    private func finishRequest() {
+        guard Self.pending === self else { return }
         Self.pending = nil
         reply?.resume(returning: allowed)
         reply = nil

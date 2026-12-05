@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 private final class CatalogServer: URLProtocol {
     static var responseData = Data()
@@ -19,7 +20,41 @@ private final class CatalogServer: URLProtocol {
 
 @main
 struct MarketDirectoryTests {
+    static func verifyPlatformFiltering() throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let publicKey = key.publicKey.rawRepresentation
+        func row(_ name: String, _ platform: String?, _ action: String?) -> MarketEntry {
+            MarketEntry(id: UUID().uuidString.lowercased(), name: ["en": name, "zh-Hans": name],
+                        summary: ["en": "office", "zh-Hans": "办公"], build: 1, minimumHostBuild: 24,
+                        filename: "test.phk", size: 100, sha256: String(repeating: "a", count: 64),
+                        receiptSHA256: String(repeating: "b", count: 64), authorKey: publicKey,
+                        authorName: "Author", action: action, platform: platform)
+        }
+        let entries = [row("Mac", "macos", "native.window"), row("Windows", "windows", "native.window"),
+                       row("Web", "web", nil), row("Old Mac", nil, "native.toggle"), row("Old Web", nil, nil)]
+        func signed(_ entries: [MarketEntry]) throws -> Data {
+            let data = try JSONEncoder().encode(PluginMarket(schema: 1, entries: entries))
+            return try JSONEncoder().encode(["catalog": data, "signature": key.signature(for: data)])
+        }
+        let envelope = try signed(entries)
+        for (client, expected) in [(MarketClient.macOS, ["Mac", "Web", "Old Mac", "Old Web"]),
+                                   (MarketClient(os: "windows", supportsWeb: false), ["Windows"]),
+                                   (MarketClient(os: "windows", supportsWeb: true), ["Windows", "Web", "Old Web"])] {
+            let list = try PluginMarket.decode(envelope, key: publicKey, client: client).entries
+            precondition(list.map { $0.name["en"]! } == expected)
+            precondition(list.filter { $0.matches("office") }.count == expected.count)
+            precondition(list.filter { $0.matches(client.os == "macos" ? "Windows" : "Old Mac") }.isEmpty)
+        }
+        let foreignOnly = try PluginMarket.decode(signed([entries[1]]), key: publicKey, client: .macOS)
+        precondition(foreignOnly.entries.isEmpty)
+        do {
+            _ = try PluginMarket.decode(envelope, key: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation, client: .macOS)
+            fatalError("Accepted untrusted market")
+        } catch MarketError.catalog {}
+    }
+
     static func main() async throws {
+        try verifyPlatformFiltering()
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [CatalogServer.self]
         let session = URLSession(configuration: config)

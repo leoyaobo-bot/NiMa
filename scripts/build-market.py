@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory() as temp:
             stream.seek(0)
             digest = hashlib.sha256()
             for block in iter(lambda: stream.read(1 << 20), b''): digest.update(block)
-        item=dict(id=m['id'],name=m['name'],summary=m.get('summary'),build=m['build'],
+        item=dict(id=m['id'],platform='macos',name=m['name'],summary=m.get('summary'),build=m['build'],
                   minimumHostBuild=11,filename=path.name,size=path.stat().st_size,
                   sha256=digest.hexdigest(),receiptSHA256=hashlib.sha256(receipt).hexdigest())
         old=entries.get(item['id'])

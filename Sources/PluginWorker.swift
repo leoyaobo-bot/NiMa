@@ -6,6 +6,7 @@ import Darwin
 final class PluginWorker {
     private let process = Process()
     private let control = Pipe()
+    private let output = Pipe()
     private let staging: URL
     var isRunning: Bool { process.isRunning }
     var pid: Int32 { process.processIdentifier }
@@ -25,7 +26,6 @@ final class PluginWorker {
             guard let resolved = realpath(file.path, nil) else { throw PluginError.worker }
             let executable = String(cString: resolved)
             free(resolved)
-            let output = Pipe()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
             process.arguments = ["-D", "WORKER=" + executable, "-p", Self.profile(for: scope), executable]
             process.environment = [:]
@@ -39,14 +39,32 @@ final class PluginWorker {
                 }
             }
             try process.run()
-            var fd = pollfd(fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
-            guard poll(&fd, 1, 1500) > 0, fd.revents & Int16(POLLIN) != 0,
-                  try output.fileHandleForReading.read(upToCount: 1) == Data([82]) else { throw PluginError.worker }
         } catch {
             stop()
             try? FileManager.default.removeItem(at: staging)
             throw error
         }
+    }
+
+    /// First execution may wait for macOS security assessment before plugin code runs.
+    func waitUntilReady() async throws {
+        try await Task.detached(priority: .userInitiated) { [output] in
+            let deadline = ProcessInfo.processInfo.systemUptime + 30
+            var fd = pollfd(fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            while true {
+                let milliseconds = ceil((deadline - ProcessInfo.processInfo.systemUptime) * 1000)
+                guard milliseconds > 0 else { throw PluginError.workerTimeout }
+                let result = poll(&fd, 1, Int32(milliseconds))
+                if result < 0 && errno == EINTR { continue }
+                if result == 0 { throw PluginError.workerTimeout }
+                guard result > 0, fd.revents & Int16(POLLIN) != 0 else { throw PluginError.worker }
+                var byte: UInt8 = 0
+                let count = read(fd.fd, &byte, 1)
+                if count < 0 && errno == EINTR { continue }
+                guard count == 1, byte == UInt8(ascii: "R") else { throw PluginError.worker }
+                return
+            }
+        }.value
     }
 
     func stop() {

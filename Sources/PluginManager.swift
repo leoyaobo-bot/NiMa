@@ -15,12 +15,41 @@ final class PluginManager {
     private var launching: Set<String> = []
     private(set) var installingID: String?
     var installing: Bool { installingID != nil }
-    var readyForHostUpdate: Bool { !installing && !store.items.contains { $0.package.manifest.opensWindow && windowIsOpen($0.id) } }
+    var readyForHostUpdate: Bool { !installing && startingWorkers.isEmpty && !store.items.contains { $0.package.manifest.opensWindow && windowIsOpen($0.id) } }
     let store: PluginStore
+    private var startingWorkers: [String: PluginWorker] = [:]
     private var running: [String: PluginWorker] = [:]
 
-    init(directory: URL = URL.applicationSupportDirectory.appending(path: "local.niuma.prototype/Plugins")) {
+    private let defaults: UserDefaults
+    private static let usageKey = "menuAppUseCounts.v1"
+    private(set) var menuUseCounts: [String: Int]
+
+    init(directory: URL = URL.applicationSupportDirectory.appending(path: "local.niuma.prototype/Plugins"),
+         defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        menuUseCounts = defaults.dictionary(forKey: Self.usageKey) as? [String: Int] ?? [:]
         store = PluginStore(directory: directory, officialKey: Self.samplePublisher)
+    }
+
+    func recordMenuUse(_ id: String) {
+        menuUseCounts[id, default: 0] += 1
+        defaults.set(menuUseCounts, forKey: Self.usageKey)
+    }
+
+    static func menuResults(_ enabled: [InstalledPlugin], query: String, counts: [String: Int]) -> [InstalledPlugin] {
+        let words = query.split(whereSeparator: { $0.isWhitespace })
+        return enabled.filter { item in
+            guard !words.isEmpty else { return true }
+            let manifest = item.package.manifest
+            let fields = Array(manifest.name.values) + Array((manifest.summary ?? [:]).values)
+            return words.allSatisfy { word in
+                fields.contains { $0.range(of: String(word), options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) != nil }
+            }
+        }.sorted { lhs, rhs in
+            let left = counts[lhs.id, default: 0], right = counts[rhs.id, default: 0]
+            if left != right { return left > right }
+            return lhs.package.manifest.opensWindow && !rhs.package.manifest.opensWindow
+        }
     }
 
     private func windowIsOpen(_ id: String) -> Bool {
@@ -32,11 +61,12 @@ final class PluginManager {
         guard let item = store.items.first(where: { $0.id == id &&  $0.enabled && $0.package.manifest.opensWindow }) else { throw PluginError.storage }
         if item.package.manifest.format == 4 {
             if let existing = webWindows[id] { existing.window.makeKeyAndOrderFront(nil); NSApp.activate(); return }
-            guard launching.insert(id).inserted else { return }
+            guard launching.insert(id).inserted else { throw PluginError.changed }
             defer { launching.remove(id) }
             let rules = try await WebPluginWindow.rules()
             guard store.items.contains(where: { $0.id == id && $0.enabled && $0.package.bytes == item.package.bytes }) else { throw PluginError.changed }
             let controller = try WebPluginWindow(package: item.package, rules: rules)
+            try await controller.waitForContent()
             webWindows[id] = controller
             controller.didClose = { [weak self] in self?.webWindows[id] = nil }
             controller.window.makeKeyAndOrderFront(nil)
@@ -44,16 +74,39 @@ final class PluginManager {
             return
         }
         guard item.filesAllowed else { throw PluginError.fileAccess }
-        guard launching.insert(id).inserted else { return }
+        guard launching.insert(id).inserted else { throw PluginError.changed }
         defer { launching.remove(id) }
-        let url = try store.verifiedApplication(for: item.package)
+        // Verifying the sealed bundle can take time for tools with large offline components.
+        let url = try await Task.detached(priority: .userInitiated) { [store] in
+            try store.verifiedApplication(for: item.package)
+        }.value
         let launched = NSRunningApplication.runningApplications(withBundleIdentifier: "local.niuma.plugin." + id)
         if launched.contains(where: { $0.bundleURL?.resolvingSymlinksInPath().path != url.resolvingSymlinksInPath().path }) {
             throw PluginError.windowOpen
         }
         let config = NSWorkspace.OpenConfiguration()
-        config.activates = true
-        _ = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        // A warm reopen may need activation to restore a hidden or minimized window.
+        config.activates = !launched.isEmpty
+        let app = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+        while !Self.hasVisibleWindow(pid: app.processIdentifier) {
+            guard !app.isTerminated else { throw PluginError.launchFailed }
+            guard ContinuousClock.now < deadline else { throw PluginError.launchTimeout }
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        app.activate(options: [])
+    }
+
+    private static func hasVisibleWindow(pid: pid_t) -> Bool {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        return windows?.contains { window in
+            guard window[kCGWindowOwnerPID as String] as? pid_t == pid,
+                  let layer = window[kCGWindowLayer as String] as? Int,
+                  layer == NSWindow.Level.normal.rawValue || layer == NSWindow.Level.floating.rawValue,
+                  let bounds = window[kCGWindowBounds as String] as? [String: NSNumber],
+                  (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue != 0 else { return false }
+            return (bounds["Width"]?.intValue ?? 0) > 1 && (bounds["Height"]?.intValue ?? 0) > 1
+        } ?? false
     }
 
     func setFileAccess(_ id: String, _ allowed: Bool) throws {
@@ -63,25 +116,45 @@ final class PluginManager {
 
     func active(_ id: String) -> Bool { running[id]?.isRunning == true }
 
-    func toggle(_ id: String, on: Bool) throws {
+    func starting(_ id: String) -> Bool { startingWorkers[id] != nil }
+
+    private func stopWorker(_ id: String) {
+        startingWorkers.removeValue(forKey: id)?.stop()
+        running.removeValue(forKey: id)?.stop()
+    }
+
+    @MainActor
+    func toggle(_ id: String, on: Bool) async throws {
         guard let item = store.items.first(where: { $0.id == id && $0.enabled }) else { throw PluginError.storage }
         if !on {
-            running.removeValue(forKey: id)?.stop()
+            stopWorker(id)
             return
         }
         guard !item.requestedAccess.contains(.power) || item.powerAllowed else { throw PluginError.permission }
-        if active(id) { return }
+        if active(id) || starting(id) { return }
         // Legacy descriptors use the independently installed official worker.
         guard let code = item.package.manifest.program ?? sample?.manifest.program else { throw MarketError.legacyWorker }
         let scope: PluginWorker.Scope = item.package.manifest.format == 5
             ? .author(power: item.requestedAccess.contains(.power) && item.powerAllowed) : .reviewed
-        running[id] = try PluginWorker(program: code, scope: scope) { [weak self] ended in
+        let worker = try PluginWorker(program: code, scope: scope) { [weak self] ended in
             if self?.running[id] === ended { self?.running.removeValue(forKey: id) }
         }
+        startingWorkers[id] = worker
+        defer { if startingWorkers[id] === worker { startingWorkers.removeValue(forKey: id) } }
+        do {
+            try await worker.waitUntilReady()
+            guard worker.isRunning else { throw PluginError.worker }
+        } catch {
+            guard startingWorkers[id] === worker else { throw CancellationError() }
+            worker.stop()
+            throw error
+        }
+        guard startingWorkers[id] === worker else { throw CancellationError() }
+        running[id] = worker
     }
 
     func setPowerAllowed(_ id: String, _ allowed: Bool) throws {
-        if !allowed && active(id) { try toggle(id, on: false) }
+        if !allowed { stopWorker(id) }
         try store.setPowerAllowed(id, allowed)
     }
 
@@ -89,7 +162,7 @@ final class PluginManager {
 
     func install(_ package: PluginPackage) throws {
         if package.manifest.opensWindow && windowIsOpen(package.id) { throw PluginError.windowOpen }
-        guard !active(package.id) else { throw PluginError.active }
+        guard !active(package.id) && !starting(package.id) else { throw PluginError.active }
         try store.install(package)
     }
 
@@ -104,6 +177,7 @@ final class PluginManager {
     @MainActor
     func installFromMarket(_ entry: MarketEntry, directory: URL, hostBuild: Int = PluginMarket.hostBuild, session: URLSession = .shared) async throws {
         guard !installing else { throw PluginError.changed }
+        guard MarketClient.current.supports(entry) else { throw MarketError.platform }
         let installed = store.items.first { $0.id == entry.id }?.package.manifest.build
         switch entry.state(installed: installed, host: hostBuild) {
         case .incompatible: throw MarketError.incompatible
@@ -111,7 +185,7 @@ final class PluginManager {
         case .install, .update: break
         }
         if windowIsOpen(entry.id) { throw PluginError.windowOpen }
-        if active(entry.id) { throw PluginError.active }
+        if active(entry.id) || starting(entry.id) { throw PluginError.active }
         installingID = entry.id
         defer { installingID = nil }
         let key = store.officialKey
@@ -142,17 +216,22 @@ final class PluginManager {
 
     func enable(_ id: String, on: Bool) throws {
         if !on && windowIsOpen(id) { throw PluginError.windowOpen }
-        if !on && active(id) { try toggle(id, on: false) }
+        if !on { stopWorker(id) }
         try store.setEnabled(id, on)
     }
 
     func remove(_ id: String) throws {
         if windowIsOpen(id) { throw PluginError.windowOpen }
-        if active(id) { try toggle(id, on: false) }
+        stopWorker(id)
         try store.remove(id)
+        if menuUseCounts.removeValue(forKey: id) != nil {
+            defaults.set(menuUseCounts, forKey: Self.usageKey)
+        }
     }
 
     func stopAll() {
+        for worker in startingWorkers.values { worker.stop() }
+        startingWorkers.removeAll()
         for session in running.values { session.stop() }
         running.removeAll()
         for item in store.items where item.package.manifest.isWindow {
@@ -169,8 +248,14 @@ struct PluginManagementView: View {
     let manager: PluginManager
     @Binding var tab: Int
     let allowInstallation: () -> Bool
-    @LocalState private var pending: PluginPackage?
-    @LocalState private var marketConsent: MarketEntry?
+    private struct InstallConfirmation {
+        let title: String
+        let button: String
+        let message: String
+        let install: () -> Void
+    }
+    @LocalState private var pending: InstallConfirmation?
+    @LocalState private var uninstallItem: InstalledPlugin?
     @LocalState private var failure: String?
 
     @LocalState private var operation: (id: String, title: String)?
@@ -194,18 +279,20 @@ struct PluginManagementView: View {
     }
 
     private var canReceiveDrop: Bool {
-        operation == nil && !manager.installing && pending == nil && marketConsent == nil &&
+        operation == nil && !manager.installing && pending == nil && uninstallItem == nil &&
             permissionItem == nil && failure == nil
     }
 
-    private var updatingPending: Bool {
-        guard let pending else { return false }
-        return manager.store.items.contains { $0.id == pending.id }
-    }
-
-    private var confirmationTitle: String {
-        guard let pending else { return "" }
-        return L10n.text(updatingPending ? "确认更新%@？" : "确认安装%@？", pending.manifest.displayName)
+    private func confirmInstall(id: String, name: String, summary: String, author: String,
+                                access: String, install: @escaping @MainActor () async throws -> Void) {
+        guard allowInstallation() else { return }
+        let updating = manager.store.items.contains { $0.id == id }
+        pending = InstallConfirmation(
+            title: L10n.text(updating ? "确认更新%@？" : "确认安装%@？", name),
+            button: L10n.text(updating ? "更新" : "安装"),
+            message: summary + "\n\n" + L10n.text("作者：%@", author) + "\n" + L10n.text(access),
+            install: { startInstallation(id: id, perform: install) }
+        )
     }
 
     var body: some View {
@@ -279,35 +366,33 @@ struct PluginManagementView: View {
         .sheet(item: $permissionItem) { item in
             PluginPermissionsView(manager: manager, id: item.id)
         }
-        .alert(confirmationTitle, isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
-               presenting: pending) { package in
-            Button(L10n.text(updatingPending ? "更新" : "安装")) {
-                startInstallation(id: package.id) { try await manager.installFromPanel(package) }
-            }
-            Button(L10n.text("取消"), role: .cancel) { }
-        } message: { package in
-            if package.manifest.authorWindow {
-                Text(verbatim: package.manifest.displaySummary + "\n\n" + L10n.text("作者：%@", package.authorName(officialKey: manager.store.officialKey)) + "\n" + L10n.text("原生应用以当前用户权限运行，可以访问文件和网络。请确认信任此作者。"))
-            } else if package.manifest.format == 5 {
-                Text(verbatim: package.manifest.displaySummary + "\n\n" + L10n.text(
-                    package.manifest.permissions == ["power.assertions"]
-                        ? "此应用包含作者的原生程序，开启时会申请控制空闲休眠。"
-                        : "此应用包含作者的原生程序，在受限进程中运行。"))
-            } else {
-                Text(verbatim: package.manifest.displaySummary)
-            }
-        }
-        .alert(marketConsent.map { entry in
-            let updating = manager.store.items.contains { $0.id == entry.id }
-            return L10n.text(updating ? "确认更新%@？" : "确认安装%@？", entry.localized(entry.name))
-        } ?? "", isPresented: Binding(get: { marketConsent != nil }, set: { if !$0 { marketConsent = nil } }),
-               presenting: marketConsent) { entry in
-            Button(L10n.text(manager.store.items.contains { $0.id == entry.id } ? "更新" : "安装")) { installMarketEntry(entry) }
+        .alert(pending?.title ?? "", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+               presenting: pending) { confirmation in
+            Button(confirmation.button, action: confirmation.install)
             Button(L10n.text("取消"), role: .cancel) {}
-        } message: { entry in
-            Text(verbatim: L10n.text("作者：%@", entry.authorName ?? "") + "\n" + L10n.text(entry.action == "native.window"
-                ? "原生应用以当前用户权限运行，可以访问文件和网络。请确认信任此作者。"
-                : "此应用包含作者的原生程序，在受限进程中运行。"))
+        } message: { confirmation in
+            Text(verbatim: confirmation.message)
+        }
+        .sheet(item: $uninstallItem) { item in
+            VStack(alignment: .leading, spacing: 20) {
+                Text(L10n.text("卸载“%@”？", item.package.manifest.displayName)).font(.headline)
+                HStack {
+                    Spacer()
+                    Button(L10n.text("卸载"), role: .destructive) {
+                        uninstallItem = nil
+                        perform { try manager.remove(item.id) }
+                    }
+                    Button(L10n.text("取消")) { uninstallItem = nil }
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(20).frame(width: 340)
+            .background {
+                // The visible default button handles Return. Escape must also dismiss without removing the app.
+                Button(L10n.text("取消")) { uninstallItem = nil }
+                    .keyboardShortcut(.cancelAction)
+                    .frame(width: 0, height: 0).clipped().accessibilityHidden(true)
+            }
         }
         .alert(L10n.text("插件操作失败"), isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button(L10n.text("好")) { }
@@ -340,7 +425,7 @@ struct PluginManagementView: View {
                     perform { try manager.enable(item.id, on: on) }
                 })).help(L10n.text("启用插件"))
                 Menu {
-                    Button(L10n.text("卸载"), role: .destructive) { perform { try manager.remove(item.id) } }
+                    Button(L10n.text("卸载"), role: .destructive) { uninstallItem = item }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -424,7 +509,7 @@ struct PluginManagementView: View {
     @ViewBuilder private var marketPage: some View {
         if let market {
             if market.entries.isEmpty {
-                marketNotice("暂无上架应用", symbol: "folder.fill", detail: L10n.text("你可以将 .phk 安装包拖到这里。"))
+                marketNotice("暂无适用于此平台的应用", symbol: "folder.fill", detail: L10n.text("你可以将 .phk 安装包拖到这里。"))
             } else if visibleEntries.isEmpty {
                 marketNotice("没有找到匹配的应用", symbol: "magnifyingglass", detail: L10n.text("试试其他应用名称、作者或关键词。"))
             } else {
@@ -491,16 +576,38 @@ struct PluginManagementView: View {
                 Label(L10n.text(title), systemImage: "checkmark").font(.caption).foregroundStyle(.secondary).fixedSize()
             } else {
                 Button(L10n.text(title)) {
-                    if entry.action != nil { marketConsent = entry }
-                    else { installMarketEntry(entry) }
+                    confirmMarketInstall(entry)
                 }.controlSize(.small).buttonStyle(.borderedProminent).fixedSize()
                     .disabled(action == .incompatible || manager.store.loadFailed)
             }
         }
     }
 
-    private func installMarketEntry(_ entry: MarketEntry) {
-        startInstallation(id: entry.id) { try await manager.installFromMarket(entry, directory: PluginMarket.storeDirectory) }
+    private func confirmMarketInstall(_ entry: MarketEntry) {
+        // Only legacy official listings can omit both the runtime and the author key.
+        let action = entry.action ?? (entry.authorKey == nil ? nil : "web.offline")
+        confirmInstall(id: entry.id, name: entry.localized(entry.name), summary: entry.localized(entry.summary),
+                       author: entry.authorName ?? L10n.text("快乐马官方"), access: installAccess(for: action)) {
+            try await manager.installFromMarket(entry, directory: PluginMarket.storeDirectory)
+        }
+    }
+
+    private func installAccess(for action: String?, permissions: [String]? = nil) -> String {
+        switch action {
+        case "native.window": return "原生应用以当前用户权限运行，可以访问文件和网络。请确认信任此作者。"
+        case "application.window": return "在本机读取所选文件并导出结果。"
+        case "power.preventIdleSleep", "process.toggle": return "开启菜单开关时，防止 Mac 因空闲而休眠或熄屏。"
+        case "native.toggle":
+            guard let permissions else {
+                // The signed market entry describes the runtime, but omits individual permissions.
+                return "此应用在受限进程中运行。如需控制空闲休眠，会在开启开关时请求授权。"
+            }
+            return permissions.contains("power.assertions")
+                ? "此应用包含作者的原生程序，开启时会申请控制空闲休眠。"
+                : "此应用包含作者的原生程序，在受限进程中运行。"
+        case "web.offline": return "此应用无需额外授权。"
+        default: return "需要使用受控功能时，快乐马会请求授权。"
+        }
     }
 
     @MainActor
@@ -545,7 +652,12 @@ struct PluginManagementView: View {
         do {
             let package = try readPackage()
             try manager.store.validateInstall(package)
-            pending = package
+            let manifest = package.manifest
+            confirmInstall(id: package.id, name: manifest.displayName, summary: manifest.displaySummary,
+                           author: package.authorName(officialKey: manager.store.officialKey),
+                           access: installAccess(for: manifest.action, permissions: manifest.permissions)) {
+                try await manager.installFromPanel(package)
+            }
             return true
         } catch {
             failure = error.localizedDescription
@@ -664,6 +776,10 @@ private struct PluginPermissionsView: View {
                     }
                 }
                 Divider()
+                if item.requestedAccess.isEmpty {
+                    Text(L10n.text("此应用无需额外授权。"))
+                        .foregroundStyle(.secondary)
+                }
                 ForEach(item.requestedAccess, id: \.self) { access in
                     let title = L10n.text(access == .native ? "运行原生应用" : access == .files ? "处理所选文件" : "控制空闲休眠")
                     let purpose = L10n.text(access == .native ? "原生应用以当前用户权限运行，可以访问文件和网络。请确认信任此作者。" : access == .files ? "在本机读取所选文件并导出结果。" : "开启菜单开关时，防止 Mac 因空闲而休眠或熄屏。")

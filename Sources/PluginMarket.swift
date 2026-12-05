@@ -5,6 +5,32 @@ enum MarketAction {
     case install, update, installed, incompatible
 }
 
+struct MarketClient {
+    let os: String
+    let supportsWeb: Bool
+
+    static let macOS = MarketClient(os: "macos", supportsWeb: true)
+    #if os(macOS)
+    static let current = macOS
+    #elseif os(Windows)
+    static let current = MarketClient(os: "windows", supportsWeb: false)
+    #else
+    static let current = MarketClient(os: "unsupported", supportsWeb: false)
+    #endif
+
+    func supports(_ entry: MarketEntry) -> Bool {
+        // Before platform metadata, author-signed listings without an action were offline pages.
+        let legacyWeb = entry.authorKey != nil && entry.action == nil
+        let target = entry.platform ?? (legacyWeb ? "web" : "macos")
+        return supports(platform: target) && (target != "web" || legacyWeb)
+    }
+
+    func supports(platform target: String) -> Bool {
+        if target == "web" { return supportsWeb }
+        return (target == "macos" || target == "windows") && target == os
+    }
+}
+
 struct MarketEntry: Codable, Identifiable {
     let id: String
     let name: [String: String]
@@ -21,6 +47,8 @@ struct MarketEntry: Codable, Identifiable {
     var version: String? = nil
     var category: String? = nil
     var action: String? = nil   // Older signed catalog entries describe offline pages.
+
+    var platform: String? = nil
 
     var iconURL: URL {
         PluginMarket.storeDirectory.appending(path: id).appending(path: "icon.png").appending(queryItems: [URLQueryItem(name: "build", value: String(build))])
@@ -85,11 +113,12 @@ struct MarketEntry: Codable, Identifiable {
 }
 
 enum MarketError: LocalizedError {
-    case catalog, package, incompatible, missing, address, response, legacyWorker
+    case catalog, package, incompatible, platform, missing, address, response, legacyWorker
     var errorDescription: String? {
         switch self {
         case .catalog: return L10n.text("插件市场目录的签名或内容无效。")
         case .package: return L10n.text("插件包与市场记录不一致，请重新获取完整的市场文件。")
+        case .platform: return L10n.text("此应用不支持当前平台。")
         case .incompatible: return L10n.text("请先更新快乐马，再安装此插件。")
         case .address: return L10n.text("请输入有效的 HTTPS 市场地址。")
         case .response: return L10n.text("下载失败，请检查市场地址或稍后重试。")
@@ -150,7 +179,7 @@ struct PluginMarket: Codable {
         return try decode(data, key: key)
     }
 
-    private static func decode(_ data: Data, key: Data) throws -> Self {
+    static func decode(_ data: Data, key: Data, client: MarketClient = .current) throws -> Self {
         struct Signed: Decodable { let catalog: Data; let signature: Data }
         guard data.count <= 256 * 1024,
               let signed = try? JSONDecoder().decode(Signed.self, from: data),
@@ -166,7 +195,8 @@ struct PluginMarket: Codable {
         }
         var seen = Set<String>()
         let chars = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
-        for entry in market.entries {
+        let visible = market.entries.filter { client.supports($0) }
+        for entry in visible {
             guard UUID(uuidString: entry.id)?.uuidString.lowercased() == entry.id, seen.insert(entry.id).inserted,
                   entry.build > 0, entry.minimumHostBuild > 0,
                   entry.action == nil || (entry.authorKey != nil && ["native.toggle", "native.window"].contains(entry.action!) && entry.minimumHostBuild >= 24), (1...600_000_000).contains(entry.size),
@@ -176,7 +206,7 @@ struct PluginMarket: Codable {
                   [entry.name, entry.summary].allSatisfy({ Set($0.keys) == ["en","zh-Hans"] && $0.values.allSatisfy { !$0.isEmpty && $0.count <= 240 } })
             else { throw MarketError.catalog }
         }
-        return market
+        return Self(schema: market.schema, entries: visible)
     }
 }
 

@@ -23,19 +23,27 @@ struct NativePHKTests {
         let denied = try PluginPackage.read(root.appendingPathComponent("Denied.phk"))
         try await manager.installFromPanel(denied)
         do {
-            try manager.toggle(denied.id, on: true)
+            try await manager.toggle(denied.id, on: true)
             fatalError("Undeclared power access succeeded")
         } catch PluginError.worker {}
         try manager.remove(denied.id)
         do {
-            try manager.toggle(focus.id, on: true)
+            try await manager.toggle(focus.id, on: true)
             fatalError("Power access was not granted")
         } catch PluginError.permission {}
-        try manager.toggle(idle.id, on: true)
+        try await manager.toggle(idle.id, on: true)
         precondition(manager.active(idle.id))
-        try manager.toggle(idle.id, on: false)
+        try await manager.toggle(idle.id, on: false)
         try manager.setPowerAllowed(focus.id, true)
-        try manager.toggle(focus.id, on: true)
+        let pending = Task { try await manager.toggle(focus.id, on: true) }
+        for _ in 0..<50 where !manager.starting(focus.id) { try await Task.sleep(for: .milliseconds(20)) }
+        precondition(manager.starting(focus.id) && !manager.active(focus.id))
+        try manager.setPowerAllowed(focus.id, false)
+        do { try await pending.value; fatalError("Revoked worker completed startup") }
+        catch is CancellationError {}
+        precondition(!manager.starting(focus.id) && !manager.active(focus.id))
+        try manager.setPowerAllowed(focus.id, true)
+        try await manager.toggle(focus.id, on: true)
         let pid = manager.workerPID(focus.id)!
         for _ in 0..<60 where !holdsAssertion(pid, type: "PreventUserIdleSystemSleep") {
             try await Task.sleep(for: .milliseconds(50))

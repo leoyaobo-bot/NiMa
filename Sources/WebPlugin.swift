@@ -47,6 +47,29 @@ final class WebPluginWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWin
     let window: NSWindow
     private let browser: WKWebView
     private var awaitingDocument = true
+    private var initialLoad: Result<Void, Error>?
+
+    func waitForContent() async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+        while initialLoad == nil {
+            guard ContinuousClock.now < deadline else { throw PluginError.launchTimeout }
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        try initialLoad?.get()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { initialLoad = .success(()) }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        initialLoad = .failure(error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        initialLoad = .failure(error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { initialLoad = .failure(PluginError.launchFailed) }
+
 
     init(package: PluginPackage, rules: WKContentRuleList) throws {
         guard package.manifest.format == 4, let html = package.manifest.html else { throw PluginError.invalid }

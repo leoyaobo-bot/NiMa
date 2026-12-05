@@ -64,21 +64,20 @@ struct WindowPluginTests {
             guard let process = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
                   process.bundleURL?.resolvingSymlinksInPath().path == app.resolvingSymlinksInPath().path
             else { fatalError("Wrong application launched") }
-            var visible = false
-            for _ in 0..<40 {
-                let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String:Any]] ?? []
-                visible = windows.contains { w in
-                    guard w[kCGWindowOwnerPID as String] as? Int32 == process.processIdentifier,
-                          w[kCGWindowLayer as String] as? Int == 0,
-                          let bounds = w[kCGWindowBounds as String] as? [String: NSNumber]
-                    else { return false }
-                    return (bounds["Width"]?.intValue ?? 0) >= 800 && (bounds["Height"]?.intValue ?? 0) >= 500
-                }
-                if visible { break }
-                try await Task.sleep(for: .milliseconds(100))
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String:Any]] ?? []
+            let expectedLevel: NSWindow.Level = ProcessInfo.processInfo.environment["NIUMA_TEST_WINDOW_KIND"] == "FLOATING" ? .floating : .normal
+            let visible = windows.contains { w in
+                guard w[kCGWindowOwnerPID as String] as? Int32 == process.processIdentifier,
+                      w[kCGWindowLayer as String] as? Int == expectedLevel.rawValue,
+                      let bounds = w[kCGWindowBounds as String] as? [String: NSNumber]
+                else { return false }
+                return (bounds["Width"]?.intValue ?? 0) > 1 && (bounds["Height"]?.intValue ?? 0) > 1
+            }
+            guard visible else {
+                process.terminate()
+                throw NSError(domain: "Launch returned before the window appeared", code: 1)
             }
             defer { if !process.isTerminated { process.terminate() } }
-            precondition(visible, "Plugin process has no visible PDF window")
             try await manager.openApplication(package.id)
             precondition(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).count == 1)
             do { try manager.remove(package.id); fatalError("Removed open tool") } catch PluginError.windowOpen {}

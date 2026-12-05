@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh-Hans</string>
 	<key>CFBundleDisplayName</key>
-	<string>快乐马</string>
+	<string>NiMa</string>
 	<key>CFBundleExecutable</key>
 	<string>NiuMa</string>
 	<key>CFBundleIconFile</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>快乐马</string>
+	<string>NiMa</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -36,7 +36,7 @@
 				<string>public.data</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>Happy Horse Plugin</string>
+			<string>NiMa Plugin</string>
 			<key>UTTypeIdentifier</key>
 			<string>local.niuma.plugin</string>
 			<key>UTTypeTagSpecification</key>
