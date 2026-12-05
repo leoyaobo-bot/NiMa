@@ -2,17 +2,17 @@
   "manifest" : {
     "channel" : "stable",
     "release" : {
-      "build" : 25,
-      "downloadURL" : "https://github.com/leoyaobo-bot/NiuMa/releases/download/v0.1.8/HappyHorse-0.1.8-macos-arm64.dmg",
+      "build" : 26,
+      "downloadURL" : "https://github.com/leoyaobo-bot/NiMa/releases/download/v0.1.9/NiMa-0.1.9-macos-arm64.dmg",
       "minimumBuild" : 18,
       "notes" : {
-        "en" : "Install and run independent third-party apps, including offline web tools, menu switches and native window apps. Improved the app market, app icons and permission prompts. Streamlined Quick Start and updated Chinese and English user and developer guides.",
-        "zh-Hans" : "支持独立安装和运行第三方应用，包括离线网页工具、菜单开关和原生窗口应用；完善应用市场、应用图标和权限授权交互；优化快速接入流程，更新中英文使用与开发指南。"
+        "en" : "Renamed to NiMa with a refreshed icon. Improved the menu and app market, and made third-party app startup more reliable.",
+        "zh-Hans" : "品牌升级为 NiMa，换新图标；优化菜单与应用市场，提升第三方应用启动稳定性。"
       },
-      "sha256" : "c1594c6aedc004affbe68d08d02d187fa21dabd022146440711c4c9257f8a503",
-      "version" : "0.1.8"
+      "sha256" : "1404a7640daacb5146bad81cc4e977a8a572c395d21858fd1579b9e37e79d93c",
+      "version" : "0.1.9"
     },
     "schema" : 1
   },
-  "signature" : "y+dZ8fdoBkSJJvCRVC3ii8a/umemrO2ttynaRxP3ZdGN+aQeRaLWiP870SfvxJk437MyMarNfdosL28N48NZCQ=="
+  "signature" : "hR+uMIEcA51wwMXR6ENgtKQuZ6zfcUbjAA5p2y5DbEX2YJLjd82MZvwEur6A6xUA02n97nRreqRw1VPyrgWwCg=="
 }
