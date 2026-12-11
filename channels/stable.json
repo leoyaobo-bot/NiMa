@@ -2,17 +2,17 @@
   "manifest" : {
     "channel" : "stable",
     "release" : {
-      "build" : 28,
-      "downloadURL" : "https://github.com/leoyaobo-bot/NiMa/releases/download/v0.1.10/NiMa-0.1.10-macos-arm64.dmg",
+      "build" : 29,
+      "downloadURL" : "https://github.com/leoyaobo-bot/NiMa/releases/download/v0.1.11/NiMa-0.1.11-macos-arm64.dmg",
       "minimumBuild" : 18,
       "notes" : {
-        "en" : "Added a China mirror, managed native windows, and improvements to app permissions and the market.",
-        "zh-Hans" : "新增国内镜像访问，支持原生窗口托管，优化应用授权与市场体验。"
+        "en" : "Improved market search and download progress, simplified Quick Start, and made third-party app windows easier to bring forward.",
+        "zh-Hans" : "优化应用市场搜索与下载进度，简化快速接入，改善第三方应用窗口唤起体验。"
       },
-      "sha256" : "2431c9f61c4223664470372bff9542f718541f99e6174b87da45ebf05fc3a0da",
-      "version" : "0.1.10"
+      "sha256" : "61c62cf996a70480bfd97f60f9bdc5cff0357702b9c2b552ae2f06141561e415",
+      "version" : "0.1.11"
     },
     "schema" : 1
   },
-  "signature" : "03l22Ugfn9kgty3XtGIjQeW3CLj47lh9IOmdORQtcJnpmh/OnonxnJH3qyTSqE27aSfyvILZ6Gcz84mBuV3JAw=="
+  "signature" : "eahDWeSOfvONk3mFdSluxw2EegnvHV8vnHwCUAQ1R9lFWOE4lZ6VyGAqtgDxHN3DCa+1nNgU3jCQkr9NslbaAg=="
 }
