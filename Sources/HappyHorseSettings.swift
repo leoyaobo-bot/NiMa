@@ -7,7 +7,7 @@ struct HappyHorseSettings: View {
     private typealias LocalState = SwiftUI.State
     @Binding var quickStart: Bool
     @Binding var marketTab: Int
-    @LocalState private var idea = L10n.text("@NiuMaStore 帮我做一个「防止休眠」开关。我开会投屏时，希望电脑即使没人操作也能保持亮屏。在快乐马菜单里打开开关就保持唤醒，关掉就恢复原来的休眠设置。先让我看看这个开关的原型。")
+    @LocalState private var idea = L10n.text("@NiuMaStore 开会投屏时，我希望电脑一直亮着。帮我在 NiMa 菜单里做个「防止休眠」开关：打开就保持亮屏，关掉就恢复原来的设置。先让我看看开关的样子。")
     let presentUpdate: () -> Void
     private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
 
@@ -71,6 +71,7 @@ struct QuickStartPage: View {
     var pasteboard: NSPasteboard = .general
     private typealias LocalState = SwiftUI.State
     @LocalState private var copied: Step?
+    @LocalState private var showsInstallPrompt = false
     @LocalState private var showsSubmission = false
     @FocusState private var editingIdea: Bool
 
@@ -85,28 +86,40 @@ struct QuickStartPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(L10n.text("用 AI 做一个自己的 NiMa 工具"))
+                        .font(.system(size: 21, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    hint("给常用的 AI 编程助手装上 NiMaStore 技能，然后告诉它你想做什么。AI 会先做个原型给你看，等你满意，再打包成能装进 NiMa 的应用。")
+                }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        heading(1, "安装 NiMaStore 开发技能")
+                        heading(1, "给 AI 装上 NiMaStore 技能")
                         Spacer()
                         copyButton(installPrompt, step: .install, label: "复制安装指令")
                     }
                     VStack(alignment: .leading, spacing: 7) {
-                        hint("把这条指令发给常用的 AI 编程助手。已经安装过，可以直接做第二步。")
-                        promptBox(installPrompt)
+                        hint("只需装一次。把指令粘贴到你的 AI 编程助手里发送。已经装过？直接看下一步。")
+                        DisclosureGroup(isExpanded: $showsInstallPrompt) {
+                            promptBox(installPrompt)
+                        } label: {
+                            Text(L10n.text("查看完整安装指令"))
+                                .font(.callout)
+                                .foregroundStyle(Color.accentColor)
+                        }
                     }.padding(.leading, 32)
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        heading(2, "写下你的工具需求")
+                        heading(2, "你想让电脑帮你做什么？")
                         Spacer()
                         copyButton(idea, step: .idea, label: "复制当前工具需求")
                             .disabled(idea.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                     VStack(alignment: .leading, spacing: 7) {
-                        hint("可以直接改下面的示例，再发给同一个 AI 助手。")
+                        hint("可以直接试试这个例子，也可以改成自己的想法。")
                         TextEditor(text: $idea)
                             .font(.body)
                             .scrollContentBackground(.hidden)
@@ -114,6 +127,14 @@ struct QuickStartPage: View {
                             .padding(7)
                             .frame(height: 92)
                             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(alignment: .topLeading) {
+                                if idea.isEmpty {
+                                    Text(L10n.text("写下你想用的小工具…"))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.leading, 12).padding(.top, 8)
+                                        .allowsHitTesting(false).accessibilityHidden(true)
+                                }
+                            }
                             .overlay {
                                 RoundedRectangle(cornerRadius: 6)
                                     .strokeBorder(editingIdea ? Color.accentColor : Color(nsColor: .separatorColor),
@@ -131,18 +152,19 @@ struct QuickStartPage: View {
                         showsSubmission.toggle()
                     } label: {
                         HStack(spacing: 8) {
-                            heading(3, "上架")
+                            Image(systemName: showsSubmission ? "chevron.down" : "chevron.right")
+                                .font(.caption).frame(width: 12)
+                                .foregroundStyle(.secondary).accessibilityHidden(true)
+                            Text(L10n.text("上架")).font(.headline)
                             Text(L10n.text("可选")).font(.caption).foregroundStyle(.secondary)
                             Spacer()
-                            Image(systemName: showsSubmission ? "chevron.down" : "chevron.right")
-                                .font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
                         }.contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityValue(L10n.text(showsSubmission ? "已展开" : "已收起"))
                     if showsSubmission {
                         VStack(alignment: .leading, spacing: 7) {
-                            hint("试用满意后，可以请 AI 用你的 GitHub 账号投稿。审核上架后，需要这个工具的人就能在快乐马里找到并安装它。")
+                            hint("自己用到这里就可以了。如果也想给别人用，可以请 AI 帮你投稿。审核通过后，其他人就能在 NiMa 应用市场找到并安装你的工具。")
                             HStack {
                                 Text(L10n.text("投稿指令")).font(.callout).foregroundStyle(.secondary)
                                 Spacer()
@@ -153,8 +175,8 @@ struct QuickStartPage: View {
                     }
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -198,7 +220,7 @@ struct QuickStartPage: View {
             pasteboard.clearContents()
             copied = pasteboard.setString(text, forType: .string) ? step : nil
         } label: {
-            Label(L10n.text(copied == step ? "已复制" : "复制给 AI"),
+            Label(L10n.text(copied == step ? "已复制" : (step == .idea ? "复制给 AI" : label)),
                   systemImage: copied == step ? "checkmark" : "doc.on.doc")
         }
         .buttonStyle(.bordered)

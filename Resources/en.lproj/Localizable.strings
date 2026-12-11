@@ -147,22 +147,26 @@
 "更新快乐马" = "Update NiMa";
 "独立作者签名" = "Independently signed";
 "已复制" = "Copied";
-"安装 NiMaStore 开发技能" = "Install the NiMaStore developer skill";
+"用 AI 做一个自己的 NiMa 工具" = "Make your own NiMa tool with AI";
+"给常用的 AI 编程助手装上 NiMaStore 技能，然后告诉它你想做什么。AI 会先做个原型给你看，等你满意，再打包成能装进 NiMa 的应用。" = "Add the NiMaStore skill to your AI coding assistant and tell it what you want to make. It will show you a prototype first. Once you’re happy with it, it can package your tool as an app you can install in NiMa.";
+"查看完整安装指令" = "View full installation instructions";
+"写下你想用的小工具…" = "Describe a tool you’d like to use…";
+"给 AI 装上 NiMaStore 技能" = "Add the NiMaStore skill to your AI assistant";
 "复制安装指令" = "Copy install instructions";
 "请帮我安装 NiMaStore 开发技能：%@" = "Please install the NiMaStore developer skill from %@";
-"@NiuMaStore 帮我做一个「防止休眠」开关。我开会投屏时，希望电脑即使没人操作也能保持亮屏。在快乐马菜单里打开开关就保持唤醒，关掉就恢复原来的休眠设置。先让我看看这个开关的原型。" = "@NiuMaStore Help me make a Keep Awake switch. When I present in meetings, I want my computer and its display to stay awake even when idle. Put a switch in the NiMa menu. Turning it off should restore my usual sleep settings. Show me a prototype first.";
-"把这条指令发给常用的 AI 编程助手。已经安装过，可以直接做第二步。" = "Send this to your AI coding assistant. Already installed the skill? Skip to step 2.";
-"写下你的工具需求" = "Describe your tool";
-"可以直接改下面的示例，再发给同一个 AI 助手。" = "Edit the example below, then send it to the same assistant.";
+"@NiuMaStore 开会投屏时，我希望电脑一直亮着。帮我在 NiMa 菜单里做个「防止休眠」开关：打开就保持亮屏，关掉就恢复原来的设置。先让我看看开关的样子。" = "@NiuMaStore I want my screen to stay on while I present. Make a Keep Awake switch for the NiMa menu. When it’s on, keep the display awake. When it’s off, restore my usual sleep settings. Show me what the switch would look like first.";
+"只需装一次。把指令粘贴到你的 AI 编程助手里发送。已经装过？直接看下一步。" = "Paste the instructions into your AI coding assistant and send them. You only need to do this once. Already installed? Skip to the next step.";
+"你想让电脑帮你做什么？" = "What would you like your computer to do?";
+"可以直接试试这个例子，也可以改成自己的想法。" = "Try this example as it is, or edit it to describe your own idea.";
 "复制当前工具需求" = "Copy your tool request";
 "上架" = "Publish";
 "可选" = "Optional";
 "已展开" = "Expanded";
 "已收起" = "Collapsed";
-"试用满意后，可以请 AI 用你的 GitHub 账号投稿。审核上架后，需要这个工具的人就能在快乐马里找到并安装它。" = "Once you’re happy with your tool, ask your AI assistant to submit it using your GitHub account. Once approved and published, anyone who needs it can find and install it in NiMa.";
+"自己用到这里就可以了。如果也想给别人用，可以请 AI 帮你投稿。审核通过后，其他人就能在 NiMa 应用市场找到并安装你的工具。" = "If the tool is just for you, you’re done. To share it, ask your AI assistant to submit it. Once approved, others can find and install your tool in the NiMa App Market.";
 "投稿指令" = "Submission prompt";
 "复制投稿指令" = "Copy submission prompt";
-"@NiuMaStore 这个版本我已经试用过了。请用我的 GitHub 账号，把这个应用投稿到 NiMaStore，并把投稿链接发给我。" = "@NiuMaStore I’ve tried this version. Please submit this app to NiuMaStore using my GitHub account and send me the link to the submission.";
+"@NiuMaStore 这个版本我已经试用过了。请用我的 GitHub 账号，把这个应用投稿到 NiMaStore，并把投稿链接发给我。" = "@NiuMaStore I’ve tried this version. Please submit this app to NiMaStore using my GitHub account and send me the link to the submission.";
 "给 AI 的需求" = "Your prompt for the AI assistant";
 "复制给 AI" = "Copy for AI";
 
@@ -207,3 +211,5 @@
 "将退出应用并清理缓存和组件。保存在应用外的文件会保留。" = "The app will quit and its cache and components will be removed. Files saved outside the app will remain.";
 
 "保留设置和应用数据" = "Keep settings and app data";
+"正在校验…" = "Verifying…";
+"下载进度" = "Download progress";

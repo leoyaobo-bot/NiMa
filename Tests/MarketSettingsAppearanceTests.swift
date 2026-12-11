@@ -24,12 +24,67 @@ private final class SettingsCatalog: URLProtocol {
 
 @main
 struct MarketSettingsAppearanceTests {
+    static func checkDownloadAmounts() {
+        let cases: [(Int64, Int64, String)] = [
+            (0, 999, "0 / 999 B"),
+            (500, 1_000, "0.5 / 1 KB"),
+            (500_000, 1_000_000, "0.5 / 1 MB"),
+            (57_714_359, 92_895_559, "57.7 / 92.9 MB"),
+            (1_200_000_000, 1_200_000_000, "1.2 / 1.2 GB")
+        ]
+        for locale in ["en_US", "zh_CN"] {
+            for (received, total, expected) in cases {
+                let actual = MarketDownloadStyle.amount(received: received, total: total, locale: Locale(identifier: locale))
+                precondition(actual == expected, "Expected \(expected), got \(actual)")
+            }
+        }
+        print("PASS adaptive byte units for market downloads")
+    }
+    @MainActor static func checkKeyboardSelection(_ manager: PluginManager) throws {
+        let package = try PluginPackage.read(URL(fileURLWithPath: "Tests/Fixtures/KeepAwake-v3.hhplugin"))
+        try manager.install(package)
+        let view = PluginManagementView(manager: manager, tab: .constant(1), allowInstallation: { true })
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        defer { window.orderOut(nil) }
+        window.orderBack(nil)
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.12)) }
+        func field(in view: NSView) -> NSSearchField? {
+            if let search = view as? NSSearchField { return search }
+            return view.subviews.lazy.compactMap { field(in: $0) }.first
+        }
+        settle()
+        let search = field(in: window.contentView!)!
+        window.makeFirstResponder(search)
+        let editor = window.fieldEditor(false, for: search) as! NSTextView
+        let prefix = String(package.manifest.displayName.prefix(1))
+        editor.insertText(prefix, replacementRange: NSRange(location: 0, length: 0))
+        settle()
+        editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        settle()
+        precondition(search.stringValue == prefix, "Escape should dismiss suggestions before clearing the query")
+        editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
+        settle()
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        settle()
+        precondition(search.stringValue == package.manifest.displayName, "Return should select the highlighted app")
+        editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        settle()
+        precondition(search.stringValue.isEmpty, "Escape should clear a submitted search")
+        print("PASS installed search, keyboard selection and Escape")
+    }
+
     @MainActor static func main() throws {
+        checkDownloadAmounts()
         _ = NSApplication.shared
         URLProtocol.registerClass(SettingsCatalog.self)
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let view = HappyHorseSettings(manager: PluginManager(directory: directory), update: ClientUpdater(),
+        let manager = PluginManager(directory: directory)
+        if CommandLine.arguments.contains("keyboard") {
+            try checkKeyboardSelection(manager)
+            return
+        }
+        let view = HappyHorseSettings(manager: manager, update: ClientUpdater(),
                                      quickStart: .constant(false), marketTab: .constant(0), presentUpdate: {})
         let dark = CommandLine.arguments.contains("dark")
         // Render the prototype's sRGB swatch in the same bitmap to account for the display profile.

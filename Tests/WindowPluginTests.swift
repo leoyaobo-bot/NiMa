@@ -101,6 +101,11 @@ struct WindowPluginTests {
                 else { return false }
                 return (bounds["Width"]?.intValue ?? 0) > 1 && (bounds["Height"]?.intValue ?? 0) > 1
             }
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == process.processIdentifier else {
+                process.terminate()
+                fputs("FAIL: launch completed before the target received foreground activation\n", stderr)
+                exit(1)
+            }
             guard visible else {
                 process.terminate()
                 throw NSError(domain: "Launch returned before the window appeared", code: 1)
@@ -119,6 +124,8 @@ struct WindowPluginTests {
                 fputs("FAIL: saved permission prompted again from the retained menu row\n", stderr)
                 exit(1)
             }
+            precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == process.processIdentifier,
+                         "Reopen completed before focus reached the tool")
             precondition(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).count == 1)
             do { try manager.remove(package.id); fatalError("Removed open tool") } catch PluginError.windowOpen {}
             process.terminate()

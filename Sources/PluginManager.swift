@@ -16,6 +16,8 @@ final class PluginManager {
     private var helpers: [String: Set<pid_t>] = [:]
     private var launching: Set<String> = []
     private(set) var installingID: String?
+    private(set) var downloadProgress: Progress?
+    private(set) var verifyingPackage = false
     var installing: Bool { installingID != nil }
     var readyForHostUpdate: Bool { !installing && startingWorkers.isEmpty && !store.items.contains { $0.package.manifest.opensWindow && windowIsOpen($0.id) } }
     let store: PluginStore
@@ -107,11 +109,15 @@ final class PluginManager {
             throw PluginError.windowOpen
         }
         let config = NSWorkspace.OpenConfiguration()
-        // A warm reopen may need activation to restore a hidden or minimized window.
         if item.package.manifest.managedWindow != nil {
             config.environment = try store.managedEnvironment(item.package)
         }
-        config.activates = !launched.isEmpty
+        // Let Launch Services present the window and transfer keyboard focus together.
+        // Activating an accessory process again after its window appears can drop the menu bar.
+        if NSApplication.shared.isActive {
+            NSApplication.shared.yieldActivation(toApplicationWithBundleIdentifier: "local.niuma.plugin." + id)
+        }
+        config.activates = true
         let app = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
         let deadline = ContinuousClock.now.advanced(by: .seconds(20))
         while !Self.hasVisibleWindow(pid: app.processIdentifier) {
@@ -123,7 +129,17 @@ final class PluginManager {
             app.terminate()
             throw PluginError.launchFailed
         }
-        app.activate(options: [])
+        // Some tools create their panel after launch and never activate themselves.
+        // Give the pending workspace activation time to settle before a single fallback.
+        if !app.isActive {
+            try await Task.sleep(for: .milliseconds(240))
+            if !app.isActive && !app.isTerminated { app.activate(options: []) }
+        }
+        while !app.isActive {
+            guard !app.isTerminated else { throw PluginError.launchFailed }
+            guard ContinuousClock.now < deadline else { throw PluginError.launchTimeout }
+            try await Task.sleep(for: .milliseconds(60))
+        }
     }
 
     private static func hasVisibleWindow(pid: pid_t) -> Bool {
@@ -220,18 +236,27 @@ final class PluginManager {
         if windowIsOpen(entry.id) && store.items.first(where: { $0.id == entry.id })?.package.manifest.managedWindow == nil { throw PluginError.windowOpen }
         if active(entry.id) || starting(entry.id) { throw PluginError.active }
         installingID = entry.id
-        defer { installingID = nil }
+        defer {
+            installingID = nil
+            downloadProgress = nil
+            verifyingPackage = false
+        }
         let key = store.officialKey
         // Window archives are streamed during staging, after verification returns.
         var downloaded: URL?
         defer { if let downloaded { try? FileManager.default.removeItem(at: downloaded) } }
         func readPackage(at directory: URL) async throws -> PluginPackage {
+            verifyingPackage = directory.isFileURL
             if directory.isFileURL {
                 return try await Task.detached(priority: .userInitiated) {
                     try entry.package(in: directory, publisher: key)
                 }.value
             }
-            let file = try await PluginMarket.download(entry.filename, from: directory, limit: entry.size, session: session)
+            let progress = Progress(totalUnitCount: entry.size)
+            downloadProgress = progress
+            let file = try await PluginMarket.download(entry.filename, from: directory, limit: entry.size, session: session, progress: progress)
+            downloadProgress = nil
+            verifyingPackage = true
             do {
                 let validated = try await Task.detached(priority: .userInitiated) {
                     try entry.verifiedPackage(at: file, publisher: key)
@@ -253,6 +278,7 @@ final class PluginManager {
             package = try await readPackage(at: directory)
         }
         try Task.checkCancellation()
+        verifyingPackage = false
         try await commitFromPanel(package)
     }
 
@@ -366,7 +392,7 @@ struct PluginManagementView: View {
     @LocalState private var uninstallItem: InstalledPlugin?
     @LocalState private var failure: String?
 
-    @LocalState private var operation: (id: String, title: String)?
+    @LocalState private var operation: (id: String, name: String, title: String)?
     @LocalState private var dropTargeted = false
     @LocalState private var permissionItem: InstalledPlugin?
     @LocalState private var market: PluginMarket?
@@ -377,7 +403,8 @@ struct PluginManagementView: View {
     @LocalState private var submittedSearch = ""
     @LocalState private var selectedResult: String?
     @LocalState private var editingSearch = false
-    @FocusState private var searchFocused: Bool
+    @LocalState private var highlightedID: String?
+    @LocalState private var focusRequest = 0
 
     @LocalState private var source = RepositorySource.preferred
     @LocalState private var openingID: String?
@@ -401,7 +428,7 @@ struct PluginManagementView: View {
         market?.matching(submittedSearch, selected: selectedResult, limit: pageLimit) ?? []
     }
 
-    private var installedResults: [InstalledPlugin] {
+    private var matchingInstalled: [InstalledPlugin] {
         let words = submittedSearch.split(whereSeparator: { $0.isWhitespace })
         return manager.store.items.filter { item in
             let m = item.package.manifest
@@ -411,6 +438,10 @@ struct PluginManagementView: View {
                 fields.contains { $0.range(of: String(word), options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) != nil }
             }
         }
+    }
+
+    private var installedResults: [InstalledPlugin] {
+        matchingInstalled.filter { selectedResult == nil || selectedResult == $0.id }
     }
 
     private var canReceiveDrop: Bool {
@@ -426,7 +457,7 @@ struct PluginManagementView: View {
             title: L10n.text(updating ? "确认更新%@？" : "确认安装%@？", name),
             button: L10n.text(updating ? "更新" : "安装"),
             message: summary + "\n\n" + L10n.text("作者：%@", author) + "\n" + L10n.text(access),
-            install: { startInstallation(id: id, perform: install) }
+            install: { startInstallation(id: id, name: name, perform: install) }
         )
     }
 
@@ -442,8 +473,8 @@ struct PluginManagementView: View {
                     .frame(minWidth: 145, idealWidth: 208, maxWidth: 208)
                     .layoutPriority(1)
                     .overlay(alignment: .topTrailing) {
-                        if tab == 0, let market, searchFocused && editingSearch {
-                            searchSuggestions(market.entries).frame(width: 260).offset(y: 30)
+                        if editingSearch {
+                            searchSuggestions.frame(width: 260).offset(y: 30)
                         }
                     }
                 Button(action: choosePackage) {
@@ -451,6 +482,7 @@ struct PluginManagementView: View {
                         .frame(height: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless).fixedSize()
+                .disabled(!canReceiveDrop)
                 .padding(.leading, 16)
                 .help(L10n.text("也可以将 .phk 文件拖到此页安装。"))
             }
@@ -485,12 +517,10 @@ struct PluginManagementView: View {
                             }
                         }
                     } label: {
-                        HStack(spacing: 4) {
-                            Text(market == nil ? L10n.text("选择镜像") : source.title)
-                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .medium))
-                        }.font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(market == nil ? L10n.text("选择镜像") : source.title)
                     }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .disabled(manager.installing || operation != nil)
                     .controlSize(.mini).font(.system(size: 11)).foregroundStyle(.secondary).opacity(0.8)
                     .help(L10n.text("应用市场和 NiMa 更新来源"))
                 }.padding(.horizontal, 20).padding(.vertical, 9)
@@ -498,8 +528,8 @@ struct PluginManagementView: View {
             let showProgress = operation != nil && (tab != 0 || !visibleEntries.contains { $0.id == operation?.id })
             if showProgress, let operation {
                 HStack {
-                    ProgressView().controlSize(.small)
-                    Text(operation.title).foregroundStyle(.secondary)
+                    Text(verbatim: operation.name).lineLimit(1)
+                    installationStatus(operation.title)
                     Spacer()
                 }.controlSize(.small).padding(.horizontal, 20).padding(.vertical, 10)
             }
@@ -527,7 +557,6 @@ struct PluginManagementView: View {
             guard canReceiveDrop, allowInstallation() else { return false }
             return review { try PluginPackage.readDropped(urls) }
         } isTargeted: { dropTargeted = $0 }
-        .disabled(operation != nil || manager.installing)
         .frame(minWidth: 520, minHeight: 300)
         .sheet(item: $permissionItem) { item in
             PluginPermissionsView(manager: manager, id: item.id)
@@ -621,6 +650,7 @@ struct PluginManagementView: View {
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel(L10n.text("更多操作")).help(L10n.text("更多操作"))
         }.controlSize(.small).padding(.vertical, 12)
+            .disabled(operation?.id == item.id || manager.installingID == item.id)
     }
 
     private func launch(_ item: InstalledPlugin) {
@@ -702,61 +732,101 @@ struct PluginManagementView: View {
         }
     }
 
-    private func submitSearch(_ entry: MarketEntry? = nil) {
-        if let entry { searchText = entry.localized(entry.name) }
+    private struct Suggestion: Identifiable {
+        let id: String
+        let name: String
+        let entry: MarketEntry?
+        let item: InstalledPlugin?
+    }
+
+    private var suggestions: [Suggestion] {
+        if tab == 1 {
+            return matchingInstalled.prefix(6).map {
+                Suggestion(id: $0.id, name: $0.package.manifest.displayName, entry: nil, item: $0)
+            }
+        }
+        return (market?.matching(searchText, selected: nil, limit: 6) ?? []).map { entry in
+            Suggestion(id: entry.id, name: entry.localized(entry.name), entry: entry,
+                       item: manager.store.items.first { $0.id == entry.id })
+        }
+    }
+
+    private func dismissSuggestions() {
+        editingSearch = false
+        highlightedID = nil
+    }
+
+    private func submitSearch(_ suggestion: Suggestion? = nil) {
+        if let suggestion { searchText = suggestion.name }
         submittedSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         pageLimit = PluginMarket.pageSize
-        selectedResult = entry?.id
-        editingSearch = false
-        searchFocused = false
+        selectedResult = suggestion?.id
+        dismissSuggestions()
+    }
+
+    private func editSearch(_ text: String) {
+        searchText = text
+        submittedSearch = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        selectedResult = nil
+        highlightedID = nil
+        editingSearch = !submittedSearch.isEmpty
+        pageLimit = PluginMarket.pageSize
+    }
+
+    private func searchCommand(_ selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
+            let items = suggestions
+            guard !items.isEmpty else { return false }
+            let down = selector == #selector(NSResponder.moveDown(_:))
+            let index = items.firstIndex { $0.id == highlightedID }
+            let next = index.map { ($0 + (down ? 1 : -1) + items.count) % items.count }
+            highlightedID = items[next ?? (down ? 0 : items.count - 1)].id
+            editingSearch = true
+        case #selector(NSResponder.insertNewline(_:)):
+            submitSearch(editingSearch ? suggestions.first { $0.id == highlightedID } : nil)
+        case #selector(NSResponder.cancelOperation(_:)):
+            if editingSearch && !suggestions.isEmpty { dismissSuggestions() }
+            else if !searchText.isEmpty { editSearch("") }
+            else { return false }
+        default: return false
+        }
+        return true
     }
 
     private var searchField: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(L10n.text("搜索应用"), text: Binding(get: { searchText }, set: { value in
-                searchText = value
-                editingSearch = true
-                submittedSearch = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                selectedResult = nil
-                pageLimit = PluginMarket.pageSize
-            }))
-            .textFieldStyle(.plain).focused($searchFocused)
-            .onSubmit { submitSearch() }
-            .onExitCommand { editingSearch = false }
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""; submitSearch()
-                    editingSearch = false; searchFocused = true
-                } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                .buttonStyle(.plain).accessibilityLabel(L10n.text("清除搜索"))
+        MarketSearchField(text: searchText, focusRequest: focusRequest, edit: editSearch,
+                          command: searchCommand, endEditing: dismissSuggestions)
+            .frame(height: 24)
+            .background {
+                Button(L10n.text("搜索应用")) { focusRequest += 1 }
+                    .keyboardShortcut("f", modifiers: .command)
+                    .frame(width: 0, height: 0).clipped().accessibilityHidden(true)
             }
-        }
-        .padding(.horizontal, 8).frame(height: 24)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-        .overlay {
-            RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(searchFocused ? Color.accentColor : Color(nsColor: .separatorColor),
-                              lineWidth: searchFocused ? 1.5 : 1)
-                .allowsHitTesting(false)
-        }
     }
 
-    @ViewBuilder private func searchSuggestions(_ entries: [MarketEntry]) -> some View {
-        let suggestions = Array(entries.lazy.filter { $0.matches(searchText) }.prefix(6))
-        if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !suggestions.isEmpty {
+    @ViewBuilder private var searchSuggestions: some View {
+        let items = suggestions
+        if !items.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(suggestions) { entry in
-                    Button { submitSearch(entry) } label: {
+                ForEach(items) { choice in
+                    Button { submitSearch(choice) } label: {
                         HStack {
-                            MarketGlyph(entry: entry, source: source, size: 23)
-                            Text(verbatim: entry.localized(entry.name)).lineLimit(1)
-                            Spacer()
-                            if manager.store.items.contains(where: { $0.id == entry.id }) {
-                                installedMark
+                            if let entry = choice.entry {
+                                MarketGlyph(entry: entry, source: source, size: 23)
+                            } else if let item = choice.item {
+                                PluginIcon(package: item.package, size: 23) {
+                                    Image(systemName: "square.grid.2x2")
+                                }
                             }
+                            Text(verbatim: choice.name).lineLimit(1)
+                            Spacer()
+                            if choice.item != nil { installedMark }
                         }.padding(.horizontal, 8).padding(.vertical, 4).contentShape(Rectangle())
+                            .background(highlightedID == choice.id ? Color.accentColor.opacity(0.17) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 4))
                     }.buttonStyle(.plain)
+                        .accessibilityAddTraits(highlightedID == choice.id ? .isSelected : [])
                 }
             }
             .padding(4).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
@@ -857,24 +927,35 @@ struct PluginManagementView: View {
             MarketGlyph(entry: entry, source: source, size: 38)
             appInfo(name: entry.localized(entry.name), summary: entry.localized(entry.summary),
                     author: entry.authorName ?? L10n.text("快乐马官方"), version: entry.displayVersion, size: entry.size)
-            if let operation, operation.id == entry.id {
-                Button(action: {}) {
-                    HStack(spacing: 5) {
-                        ProgressView().controlSize(.mini).accessibilityHidden(true)
-                        Text(operation.title)
-                    }
-                }.controlSize(.small).buttonStyle(.bordered).fixedSize().disabled(true)
-            } else if action == .installed {
-                HStack(spacing: 4) {
-                    installedMark.accessibilityHidden(true)
-                    Text(L10n.text(title)).foregroundStyle(.secondary)
-                }.font(.caption).fixedSize()
-            } else {
-                Button(L10n.text(title)) {
-                    confirmMarketInstall(entry)
-                }.controlSize(.small).buttonStyle(.borderedProminent).fixedSize()
-                    .disabled(action == .incompatible || manager.store.loadFailed)
-            }
+            Group {
+                if let operation, operation.id == entry.id {
+                    installationStatus(operation.title)
+                } else if action == .installed {
+                    HStack(spacing: 4) {
+                        installedMark.accessibilityHidden(true)
+                        Text(L10n.text(title)).foregroundStyle(.secondary)
+                    }.font(.caption)
+                } else {
+                    Button(L10n.text(title)) {
+                        confirmMarketInstall(entry)
+                    }.controlSize(.small).buttonStyle(.bordered).tint(.accentColor)
+                        .disabled(!canReceiveDrop || action == .incompatible || manager.store.loadFailed)
+                }
+            }.frame(width: 104, alignment: .trailing)
+        }
+    }
+
+    @ViewBuilder private func installationStatus(_ title: String) -> some View {
+        if let progress = manager.downloadProgress {
+            ProgressView(progress)
+                .progressViewStyle(MarketDownloadStyle(total: progress.totalUnitCount))
+                .controlSize(.small).frame(width: 104)
+                .id(ObjectIdentifier(progress))
+        } else {
+            HStack(spacing: 5) {
+                ProgressView().controlSize(.mini).accessibilityHidden(true)
+                Text(manager.verifyingPackage ? L10n.text("正在校验…") : title)
+            }.font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -907,10 +988,10 @@ struct PluginManagementView: View {
     }
 
     @MainActor
-    private func startInstallation(id: String, perform install: @escaping @MainActor () async throws -> Void) {
+    private func startInstallation(id: String, name: String, perform install: @escaping @MainActor () async throws -> Void) {
         guard operation == nil, !manager.installing, allowInstallation() else { return }
         let updating = manager.store.items.contains { $0.id == id }
-        operation = (id, L10n.text(updating ? "正在更新…" : "正在安装…"))
+        operation = (id, name, L10n.text(updating ? "正在更新…" : "正在安装…"))
         let visibleUntil = ContinuousClock.now + .milliseconds(350)
         Task { @MainActor in
             defer { operation = nil }
@@ -963,6 +1044,100 @@ struct PluginManagementView: View {
 
     private func perform(_ action: () throws -> Void) {
         do { try action() } catch { failure = error.localizedDescription }
+    }
+}
+
+struct MarketDownloadStyle: ProgressViewStyle {
+    let total: Int64
+
+    static func amount(received: Int64, total: Int64, locale: Locale = .current) -> String {
+        let scale: Double
+        let unit: String
+        switch total {
+        case 1_000_000_000...: (scale, unit) = (1_000_000_000, "GB")
+        case 1_000_000...: (scale, unit) = (1_000_000, "MB")
+        case 1_000...: (scale, unit) = (1_000, "KB")
+        default: (scale, unit) = (1, "B")
+        }
+        let format = FloatingPointFormatStyle<Double>.number.locale(locale)
+            .grouping(.never).precision(.fractionLength(0...1))
+        let done = (Double(received) / scale).formatted(format)
+        let size = (Double(total) / scale).formatted(format)
+        return "\(done) / \(size) \(unit)"
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fraction = configuration.fractionCompleted ?? 0
+        let received = Int64((Double(total) * fraction).rounded())
+        let amount = Self.amount(received: received, total: total)
+        let percent = fraction.formatted(.percent.precision(.fractionLength(0)))
+        return GeometryReader { bounds in
+            Rectangle()
+                .fill(Color.accentColor.opacity(0.28))
+                .frame(width: bounds.size.width * fraction)
+        }
+        .frame(height: 22)
+        .background(.primary.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay {
+            Text(verbatim: amount)
+                .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(.primary)
+                .lineLimit(1).minimumScaleFactor(0.85).padding(.horizontal, 3)
+        }
+        .help(Text(verbatim: percent))
+        .accessibilityRepresentation {
+            ProgressView(value: fraction) { Text(L10n.text("下载进度")) }
+                .progressViewStyle(.linear)
+                .accessibilityValue(Text(verbatim: "\(amount), \(percent)"))
+        }
+    }
+}
+
+// Let the field editor handle IME composition and standard text editing first.
+private struct MarketSearchField: NSViewRepresentable {
+    let text: String
+    let focusRequest: Int
+    let edit: (String) -> Void
+    let command: (Selector) -> Bool
+    let endEditing: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.placeholderString = L10n.text("搜索应用")
+        field.setAccessibilityLabel(field.placeholderString)
+        field.delegate = context.coordinator
+        field.target = context.coordinator
+        field.action = #selector(Coordinator.searchAction(_:))
+        field.sendsSearchStringImmediately = true
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        let requestFocus = context.coordinator.parent.focusRequest != focusRequest
+        context.coordinator.parent = self
+        if field.stringValue != text, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
+            field.stringValue = text
+        }
+        if requestFocus { field.selectText(nil) }
+    }
+
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var parent: MarketSearchField
+        init(_ parent: MarketSearchField) { self.parent = parent }
+
+        @objc func searchAction(_ field: NSSearchField) {
+            // The native clear button also sends a target/action.
+            if field.stringValue != parent.text { parent.edit(field.stringValue) }
+        }
+        func controlTextDidChange(_ notification: Notification) {
+            if let field = notification.object as? NSSearchField { parent.edit(field.stringValue) }
+        }
+        func controlTextDidEndEditing(_ notification: Notification) { parent.endEditing() }
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            !textView.hasMarkedText() && parent.command(selector)
+        }
     }
 }
 

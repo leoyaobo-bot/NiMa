@@ -249,10 +249,11 @@ struct PluginMarket: Codable {
         return try decode(bytes, key: key)
     }
 
-    static func download(_ filename: String, from directory: URL, limit: Int64, session: URLSession) async throws -> URL {
+    static func download(_ filename: String, from directory: URL, limit: Int64, session: URLSession,
+                         progress: Progress? = nil) async throws -> URL {
         let base = try onlineDirectory(directory.absoluteString)
         let request = URLRequest(url: base.appendingPathComponent(filename), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: filename.hasSuffix(".json") ? 5 : 15)
-        let (file, response) = try await session.download(for: request, delegate: MarketDownloadLimit(limit: limit))
+        let (file, response) = try await session.download(for: request, delegate: MarketDownloadLimit(limit: limit, progress: progress))
         do {
             if filename == "browse.json", (response as? HTTPURLResponse)?.statusCode == 404 {
                 throw NoPagedIndex()
@@ -315,7 +316,21 @@ struct PluginMarket: Codable {
 
 private final class MarketDownloadLimit: NSObject, URLSessionDownloadDelegate {
     let limit: Int64
-    init(limit: Int64) { self.limit = limit }
+    let progress: Progress?
+    private var receivedObservation: NSKeyValueObservation?
+    init(limit: Int64, progress: Progress?) {
+        self.limit = limit
+        self.progress = progress
+    }
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        guard let progress else { return }
+        // Completion-handler downloads may omit didWriteData callbacks.
+        receivedObservation = task.observe(\.countOfBytesReceived, options: [.new]) { [limit] task, _ in
+            if task.countOfBytesReceived > limit { task.cancel() }
+            else { progress.completedUnitCount = task.countOfBytesReceived }
+        }
+    }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
@@ -324,7 +339,9 @@ private final class MarketDownloadLimit: NSObject, URLSessionDownloadDelegate {
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        if totalBytesWritten > limit || totalBytesExpectedToWrite > limit { downloadTask.cancel() }
+        if totalBytesWritten > limit || totalBytesExpectedToWrite > limit {
+            downloadTask.cancel()
+        }
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
